@@ -9,6 +9,8 @@ import DateRangeFilter from '@/components/DateRangeFilter'
 import { computeIncomeTaxBreakdown, extractTax } from '@/lib/tax'
 import { currentMonthRange } from '@/lib/dateRange'
 import SalaryPanel from '@/components/SalaryPanel'
+import RecurringPanel from '@/components/RecurringPanel'
+import { todayISO } from '@/lib/recurring'
 import { SkeletonList } from '@/components/Skeleton'
 import Logo from '@/components/Logo'
 import { useLiveRefresh } from '@/lib/useLiveRefresh'
@@ -26,6 +28,7 @@ type ExpenseRow = {
   vendor: string
   notes: string
   receipt_path: string | null
+  recurring_expense_id: string | null
   vessels: { name: string } | null
 }
 type FuelCostRow = {
@@ -38,6 +41,7 @@ type FuelCostRow = {
 type DisplayRow = {
   id: string
   kind: 'manual' | 'fuel'
+  isRecurring: boolean
   category: string
   amount: number
   taxAmount: number | null
@@ -55,7 +59,8 @@ type IncomeRow = {
 
 export default function ExpensesPage() {
   const supabase = createClient()
-  const [tab, setTab] = useState<'expenses' | 'salary' | 'tax'>('expenses')
+  const [tab, setTab] = useState<'expenses' | 'recurring' | 'salary' | 'tax'>('expenses')
+  const [recurringDueCount, setRecurringDueCount] = useState(0)
 
   const [vessels, setVessels] = useState<VesselOption[]>([])
   const [expenses, setExpenses] = useState<ExpenseRow[]>([])
@@ -112,12 +117,12 @@ export default function ExpensesPage() {
       setLoadError(null)
     }
     try {
-      const [vesselsRes, expensesRes, fuelRes, settingsRes, incomeRes, incomeLinesRes] = await Promise.all([
+      const [vesselsRes, expensesRes, fuelRes, settingsRes, incomeRes, incomeLinesRes, dueRes] = await Promise.all([
         supabase.from('vessels').select('id, name').order('name'),
         supabase
           .from('expenses')
           .select(
-            'id, vessel_id, category, amount, has_tax, tax_percent, tax_amount, expense_date, vendor, notes, receipt_path, vessels(name)'
+            'id, vessel_id, category, amount, has_tax, tax_percent, tax_amount, expense_date, vendor, notes, receipt_path, recurring_expense_id, vessels(name)'
           )
           .order('expense_date', { ascending: false }),
         supabase
@@ -127,7 +132,15 @@ export default function ExpensesPage() {
         supabase.from('app_settings').select('tax_percent').maybeSingle(),
         supabase.from('income_entries').select('id, amount, income_date, is_tax_free'),
         supabase.from('income_entry_line_totals').select('income_entry_id, tax_free_amount, taxable_amount'),
+        supabase
+          .from('recurring_expenses')
+          .select('id', { count: 'exact', head: true })
+          .eq('active', true)
+          .lte('next_due', todayISO()),
       ])
+      // Only drives the "due" badge on the Recurring tab, so a failure here
+      // must never block the rest of the page.
+      if (!dueRes.error) setRecurringDueCount(dueRes.count ?? 0)
       if (vesselsRes.error) throw vesselsRes.error
       if (expensesRes.error) throw expensesRes.error
       if (fuelRes.error) throw fuelRes.error
@@ -281,6 +294,7 @@ export default function ExpensesPage() {
     const manual: DisplayRow[] = expenses.map((e) => ({
       id: e.id,
       kind: 'manual',
+      isRecurring: e.recurring_expense_id != null,
       category: e.category,
       amount: e.amount,
       taxAmount: e.has_tax ? e.tax_amount : null,
@@ -294,6 +308,7 @@ export default function ExpensesPage() {
       .map((f) => ({
         id: f.id,
         kind: 'fuel',
+        isRecurring: false,
         category: 'Fuel',
         amount: f.cost ?? 0,
         taxAmount: null,
@@ -387,6 +402,26 @@ export default function ExpensesPage() {
         </button>
         <button
           type="button"
+          onClick={() => setTab('recurring')}
+          className={`flex-1 py-2 text-sm font-medium transition-colors ${
+            tab === 'recurring'
+              ? 'bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white'
+              : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-neutral-800 active:bg-gray-100 dark:active:bg-neutral-700'
+          }`}
+        >
+          Recurring
+          {recurringDueCount > 0 && (
+            <span
+              className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+                tab === 'recurring' ? 'bg-white/25 text-white' : 'bg-amber-500 text-white'
+              }`}
+            >
+              {recurringDueCount}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('salary')}
           className={`flex-1 py-2 text-sm font-medium transition-colors ${
             tab === 'salary'
@@ -410,8 +445,9 @@ export default function ExpensesPage() {
       </div>
 
       {tab === 'salary' && <SalaryPanel />}
+      {tab === 'recurring' && <RecurringPanel onChanged={() => load(true)} />}
 
-      {tab !== 'salary' && (
+      {(tab === 'expenses' || tab === 'tax') && (
         <div className="flex items-center justify-between gap-2">
           <DateRangeFilter from={from} to={to} onFromChange={setFrom} onToChange={setTo} />
           {tab === 'expenses' && (
@@ -557,6 +593,11 @@ export default function ExpensesPage() {
                         {e.kind === 'fuel' && (
                           <span className="text-xs font-normal text-sky-600 dark:text-sky-400 border border-sky-300 dark:border-sky-800 rounded px-1.5 py-0.5">
                             From fuel-tracker
+                          </span>
+                        )}
+                        {e.isRecurring && (
+                          <span className="text-xs font-normal text-gray-500 dark:text-gray-400 border border-gray-300 dark:border-neutral-700 rounded px-1.5 py-0.5">
+                            Recurring
                           </span>
                         )}
                       </p>
