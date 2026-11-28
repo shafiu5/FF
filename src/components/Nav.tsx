@@ -44,10 +44,14 @@ export default function Nav() {
     <nav
       ref={containerRef}
       aria-label="Main"
-      className="print:hidden fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30"
+      className={`print:hidden fixed z-30 ${
+        open
+          ? 'inset-x-0 bottom-0'
+          : 'right-4 bottom-[max(1rem,env(safe-area-inset-bottom))]'
+      }`}
     >
       {open ? (
-        <ul className="nav-expand flex max-w-[calc(100vw-2rem)] items-center gap-0.5 rounded-2xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-1.5 shadow-lg">
+        <ul className="nav-expand flex w-full justify-around border-t border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.06)]">
           {ITEMS.map(({ href, label, Icon }) => {
             const active = href === current?.href
             return (
@@ -56,7 +60,7 @@ export default function Nav() {
                   href={href}
                   onClick={() => setOpen(false)}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1.5 text-xs transition-colors ${
+                  className={`flex flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-xs transition-colors ${
                     active
                       ? 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/60 active:bg-sky-100 dark:active:bg-sky-950/60'
                       : 'text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-neutral-800 active:bg-gray-200 dark:active:bg-neutral-700'
