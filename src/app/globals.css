@@ -54,3 +54,26 @@ body {
     box-shadow: none !important;
   }
 }
+
+/* Bottom-right nav: opens by growing leftwards out of its round button. */
+@keyframes nav-expand {
+  from {
+    opacity: 0;
+    transform: scaleX(0.25);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.nav-expand {
+  transform-origin: right center;
+  animation: nav-expand 160ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-expand {
+    animation: none;
+  }
+}

@@ -47,7 +47,7 @@ export default function Nav() {
       className="print:hidden fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30"
     >
       {open ? (
-        <ul className="w-44 overflow-hidden rounded-2xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 py-1 shadow-lg">
+        <ul className="nav-expand flex max-w-[calc(100vw-2rem)] items-center gap-0.5 rounded-2xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-1.5 shadow-lg">
           {ITEMS.map(({ href, label, Icon }) => {
             const active = href === current?.href
             return (
@@ -56,13 +56,13 @@ export default function Nav() {
                   href={href}
                   onClick={() => setOpen(false)}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex items-center gap-3 px-4 py-3 text-sm transition-colors ${
+                  className={`flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1.5 text-xs transition-colors ${
                     active
-                      ? 'font-semibold text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/60'
-                      : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-neutral-800 active:bg-gray-200 dark:active:bg-neutral-700'
+                      ? 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/60 active:bg-sky-100 dark:active:bg-sky-950/60'
+                      : 'text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-neutral-800 active:bg-gray-200 dark:active:bg-neutral-700'
                   }`}
                 >
-                  <Icon size={20} strokeWidth={1.75} />
+                  <Icon size={22} strokeWidth={1.75} />
                   {label}
                 </Link>
               </li>
