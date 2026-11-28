@@ -12,6 +12,7 @@ import { matchesOmitRule } from '@/lib/xlsxImport'
 import { currentMonthRange } from '@/lib/dateRange'
 import Skeleton, { SkeletonList } from '@/components/Skeleton'
 import Logo from '@/components/Logo'
+import LiveIndicator from '@/components/LiveIndicator'
 import { useLiveRefresh } from '@/lib/useLiveRefresh'
 
 type VesselOption = { id: string; name: string }
@@ -221,27 +222,34 @@ export default function IncomePage() {
   )
   return (
     <main className="max-w-2xl mx-auto px-4 py-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Income</h1>
-        <Logo />
-      </div>
-
-      <div className="flex items-center justify-between gap-2">
-        <DateRangeFilter from={from} to={to} onFromChange={setFrom} onToChange={setTo} />
-        <div className="flex gap-2">
+      <div className="relative flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
+          <h1 className="truncate text-xl font-bold">Income</h1>
+          <span className="sm:hidden">
+            <LiveIndicator />
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="hidden sm:block">
+            <Logo />
+          </div>
+          <DateRangeFilter compact from={from} to={to} onFromChange={setFrom} onToChange={setTo} />
           <Link
             href="/income/import"
-            className="flex items-center gap-1.5 rounded-lg border border-gray-300 dark:border-neutral-700 px-4 py-2 text-sm font-medium transition-colors hover:bg-gray-50 dark:hover:bg-neutral-800 active:bg-gray-100 dark:active:bg-neutral-700"
+            aria-label="Import from Excel or CSV"
+            title="Import from Excel or CSV"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 transition-colors hover:bg-gray-50 dark:hover:bg-neutral-800 active:bg-gray-100 dark:active:bg-neutral-700"
           >
-            <Upload size={16} strokeWidth={1.75} />
-            Import Excel
+            <Upload size={18} strokeWidth={1.75} />
           </Link>
           <button
+            type="button"
             onClick={() => setShowAdd((v) => !v)}
-            className="flex items-center gap-1.5 rounded-lg bg-sky-600 text-white px-4 py-2 text-sm font-medium transition-colors hover:bg-sky-700 active:bg-sky-800"
+            aria-label={showAdd ? 'Cancel' : 'Add income'}
+            title={showAdd ? 'Cancel' : 'Add income'}
+            className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-600 text-white transition-colors hover:bg-sky-700 active:bg-sky-800"
           >
-            {showAdd ? <X size={16} strokeWidth={1.75} /> : <Plus size={16} strokeWidth={1.75} />}
-            {showAdd ? 'Cancel' : 'Add income'}
+            {showAdd ? <X size={18} strokeWidth={1.75} /> : <Plus size={18} strokeWidth={1.75} />}
           </button>
         </div>
       </div>
