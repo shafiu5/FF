@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Plus, X, Trash2, Pencil, Pause, Play } from 'lucide-react'
+import { useEffect, useImperativeHandle, useMemo, useState, type FormEvent, type Ref } from 'react'
+import { Trash2, Pencil, Pause, Play } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { formatMVR } from '@/lib/currency'
 import { extractTax } from '@/lib/tax'
@@ -59,7 +59,17 @@ function dueLabel(nextDue: string, today: string): { text: string; overdue: bool
   return { text: `due in ${days} days`, overdue: false }
 }
 
-export default function RecurringPanel({ onChanged }: { onChanged?: () => void }) {
+// The "add" button lives in the page header, so the page opens a blank form
+// through this handle.
+export type RecurringPanelHandle = { openNew: () => void }
+
+export default function RecurringPanel({
+  onChanged,
+  ref,
+}: {
+  onChanged?: () => void
+  ref?: Ref<RecurringPanelHandle>
+}) {
   const supabase = createClient()
 
   const [vessels, setVessels] = useState<VesselOption[]>([])
@@ -139,6 +149,13 @@ export default function RecurringPanel({ onChanged }: { onChanged?: () => void }
     setNextDue(todayISO())
     setFormError(null)
   }
+
+  useImperativeHandle(ref, () => ({
+    openNew() {
+      resetForm()
+      setShowForm(true)
+    },
+  }))
 
   function startEdit(item: Recurring) {
     setEditingId(item.id)
@@ -312,27 +329,6 @@ export default function RecurringPanel({ onChanged }: { onChanged?: () => void }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          Bills that repeat. When one falls due, log it with one tap.
-        </p>
-        <button
-          onClick={() => {
-            if (showForm) {
-              resetForm()
-              setShowForm(false)
-            } else {
-              resetForm()
-              setShowForm(true)
-            }
-          }}
-          className="flex shrink-0 items-center gap-1.5 rounded-lg bg-sky-600 text-white px-4 py-2 text-sm font-medium transition-colors hover:bg-sky-700 active:bg-sky-800"
-        >
-          {showForm ? <X size={16} strokeWidth={1.75} /> : <Plus size={16} strokeWidth={1.75} />}
-          {showForm ? 'Cancel' : 'Add recurring'}
-        </button>
-      </div>
-
       {showForm && (
         <form
           onSubmit={saveForm}
@@ -436,12 +432,24 @@ export default function RecurringPanel({ onChanged }: { onChanged?: () => void }
             className={inputClass}
           />
           {formError && <p className="text-sm text-red-600 dark:text-red-400">{formError}</p>}
-          <button
-            disabled={saving}
-            className="w-full rounded-lg bg-sky-600 text-white py-2 font-medium transition-colors hover:bg-sky-700 active:bg-sky-800 disabled:opacity-50 disabled:hover:bg-sky-600"
-          >
-            {saving ? 'Saving…' : editingId ? 'Save changes' : 'Save recurring expense'}
-          </button>
+          <div className="flex gap-2">
+            <button
+              disabled={saving}
+              className="flex-1 rounded-lg bg-sky-600 text-white py-2 font-medium transition-colors hover:bg-sky-700 active:bg-sky-800 disabled:opacity-50 disabled:hover:bg-sky-600"
+            >
+              {saving ? 'Saving…' : editingId ? 'Save changes' : 'Save recurring expense'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                resetForm()
+                setShowForm(false)
+              }}
+              className="rounded-lg border border-gray-300 dark:border-neutral-700 px-4 py-2 font-medium transition-colors hover:bg-gray-50 dark:hover:bg-neutral-800"
+            >
+              Cancel
+            </button>
+          </div>
         </form>
       )}
 

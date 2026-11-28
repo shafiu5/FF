@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Plus, X, Trash2, Paperclip, Pencil } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { formatMVR } from '@/lib/currency'
@@ -9,7 +9,9 @@ import DateRangeFilter from '@/components/DateRangeFilter'
 import { computeIncomeTaxBreakdown, extractTax } from '@/lib/tax'
 import { currentMonthRange } from '@/lib/dateRange'
 import SalaryPanel from '@/components/SalaryPanel'
-import RecurringPanel from '@/components/RecurringPanel'
+import RecurringPanel, { type RecurringPanelHandle } from '@/components/RecurringPanel'
+import ViewMenu from '@/components/ViewMenu'
+import LiveIndicator from '@/components/LiveIndicator'
 import { todayISO } from '@/lib/recurring'
 import { SkeletonList } from '@/components/Skeleton'
 import Logo from '@/components/Logo'
@@ -57,9 +59,18 @@ type IncomeRow = {
   is_tax_free: boolean
 }
 
+type Tab = 'expenses' | 'recurring' | 'salary' | 'tax'
+const TAB_TITLES: Record<Tab, string> = {
+  expenses: 'Expenses',
+  recurring: 'Recurring',
+  salary: 'Salary',
+  tax: 'Tax management',
+}
+
 export default function ExpensesPage() {
   const supabase = createClient()
-  const [tab, setTab] = useState<'expenses' | 'recurring' | 'salary' | 'tax'>('expenses')
+  const recurringRef = useRef<RecurringPanelHandle>(null)
+  const [tab, setTab] = useState<Tab>('expenses')
   const [recurringDueCount, setRecurringDueCount] = useState(0)
 
   const [vessels, setVessels] = useState<VesselOption[]>([])
@@ -383,84 +394,57 @@ export default function ExpensesPage() {
 
   return (
     <main className="max-w-2xl mx-auto px-4 py-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Expenses</h1>
-        <Logo />
-      </div>
-
-      <div className="flex rounded-lg border border-gray-300 dark:border-neutral-700 overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setTab('expenses')}
-          className={`flex-1 py-2 text-sm font-medium transition-colors ${
-            tab === 'expenses'
-              ? 'bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white'
-              : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-neutral-800 active:bg-gray-100 dark:active:bg-neutral-700'
-          }`}
-        >
-          Expenses
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('recurring')}
-          className={`flex-1 py-2 text-sm font-medium transition-colors ${
-            tab === 'recurring'
-              ? 'bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white'
-              : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-neutral-800 active:bg-gray-100 dark:active:bg-neutral-700'
-          }`}
-        >
-          Recurring
-          {recurringDueCount > 0 && (
-            <span
-              className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
-                tab === 'recurring' ? 'bg-white/25 text-white' : 'bg-amber-500 text-white'
-              }`}
-            >
-              {recurringDueCount}
-            </span>
+      <div className="relative flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
+          <h1 className="truncate text-xl font-bold">{TAB_TITLES[tab]}</h1>
+          <span className="sm:hidden">
+            <LiveIndicator />
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="hidden sm:block">
+            <Logo />
+          </div>
+          {(tab === 'expenses' || tab === 'tax') && (
+            <DateRangeFilter compact from={from} to={to} onFromChange={setFrom} onToChange={setTo} />
           )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('salary')}
-          className={`flex-1 py-2 text-sm font-medium transition-colors ${
-            tab === 'salary'
-              ? 'bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white'
-              : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-neutral-800 active:bg-gray-100 dark:active:bg-neutral-700'
-          }`}
-        >
-          Salary
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('tax')}
-          className={`flex-1 py-2 text-sm font-medium transition-colors ${
-            tab === 'tax'
-              ? 'bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white'
-              : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-neutral-800 active:bg-gray-100 dark:active:bg-neutral-700'
-          }`}
-        >
-          Tax management
-        </button>
+          {tab === 'expenses' && (
+            <button
+              type="button"
+              onClick={() => setShowAdd((v) => !v)}
+              aria-label={showAdd ? 'Cancel' : 'Add expense'}
+              title={showAdd ? 'Cancel' : 'Add expense'}
+              className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-600 text-white transition-colors hover:bg-sky-700 active:bg-sky-800"
+            >
+              {showAdd ? <X size={18} strokeWidth={1.75} /> : <Plus size={18} strokeWidth={1.75} />}
+            </button>
+          )}
+          {tab === 'recurring' && (
+            <button
+              type="button"
+              onClick={() => recurringRef.current?.openNew()}
+              aria-label="Add recurring expense"
+              title="Add recurring expense"
+              className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-600 text-white transition-colors hover:bg-sky-700 active:bg-sky-800"
+            >
+              <Plus size={18} strokeWidth={1.75} />
+            </button>
+          )}
+          <ViewMenu
+            value={tab}
+            onChange={setTab}
+            items={[
+              { key: 'expenses', label: 'Expenses' },
+              { key: 'recurring', label: 'Recurring', badge: recurringDueCount },
+              { key: 'salary', label: 'Salary' },
+              { key: 'tax', label: 'Tax management' },
+            ]}
+          />
+        </div>
       </div>
 
       {tab === 'salary' && <SalaryPanel />}
-      {tab === 'recurring' && <RecurringPanel onChanged={() => load(true)} />}
-
-      {(tab === 'expenses' || tab === 'tax') && (
-        <div className="flex items-center justify-between gap-2">
-          <DateRangeFilter from={from} to={to} onFromChange={setFrom} onToChange={setTo} />
-          {tab === 'expenses' && (
-            <button
-              onClick={() => setShowAdd((v) => !v)}
-              className="flex items-center gap-1.5 rounded-lg bg-sky-600 text-white px-4 py-2 text-sm font-medium transition-colors hover:bg-sky-700 active:bg-sky-800"
-            >
-              {showAdd ? <X size={16} strokeWidth={1.75} /> : <Plus size={16} strokeWidth={1.75} />}
-              {showAdd ? 'Cancel' : 'Add expense'}
-            </button>
-          )}
-        </div>
-      )}
+      {tab === 'recurring' && <RecurringPanel ref={recurringRef} onChanged={() => load(true)} />}
 
       {tab === 'expenses' && showAdd && (
         <form

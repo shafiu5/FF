@@ -10,6 +10,9 @@ type Props = {
   to: string
   onFromChange: (v: string) => void
   onToChange: (v: string) => void
+  // Icon-only button (a dot shows when a range is active); the popover opens
+  // right-aligned. For tight header rows.
+  compact?: boolean
 }
 
 function parseISODate(s: string): Date | undefined {
@@ -29,7 +32,7 @@ function formatDisplay(d: Date): string {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-export default function DateRangeFilter({ from, to, onFromChange, onToChange }: Props) {
+export default function DateRangeFilter({ from, to, onFromChange, onToChange, compact = false }: Props) {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -74,18 +77,35 @@ export default function DateRangeFilter({ from, to, onFromChange, onToChange }: 
     : 'All dates'
 
   return (
-    <div className="relative inline-block" ref={containerRef}>
+    // Compact mode leaves the container unpositioned so the popover anchors to
+    // the nearest positioned ancestor (the header row) and stays on screen.
+    <div className={compact ? 'inline-block' : 'relative inline-block'} ref={containerRef}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm transition-colors hover:bg-gray-50 dark:hover:bg-neutral-800 active:bg-gray-100 dark:active:bg-neutral-700"
+        title={compact ? label : undefined}
+        aria-label={compact ? `Date range: ${label}` : undefined}
+        className={
+          compact
+            ? 'relative flex h-9 w-9 items-center justify-center rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 transition-colors hover:bg-gray-50 dark:hover:bg-neutral-800 active:bg-gray-100 dark:active:bg-neutral-700'
+            : 'flex items-center gap-2 rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm transition-colors hover:bg-gray-50 dark:hover:bg-neutral-800 active:bg-gray-100 dark:active:bg-neutral-700'
+        }
       >
-        <CalendarRange size={16} strokeWidth={1.75} />
-        {label}
+        <CalendarRange size={compact ? 18 : 16} strokeWidth={1.75} />
+        {compact ? (
+          range.from && (
+            <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-sky-500 ring-2 ring-white dark:ring-neutral-900" />
+          )
+        ) : (
+          label
+        )}
       </button>
 
       {open && (
-        <div className="absolute z-20 mt-1 rounded-2xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-2 shadow-lg text-gray-900 dark:text-gray-100">
+        <div
+          className={`absolute z-20 mt-1 rounded-2xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-2 shadow-lg text-gray-900 dark:text-gray-100 ${compact ? 'right-0' : ''}`}
+        >
+          {compact && <p className="px-2 pb-1 pt-0.5 text-xs text-gray-500 dark:text-gray-400">{label}</p>}
           <DayPicker
             mode="range"
             selected={range}
