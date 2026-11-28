@@ -47,7 +47,9 @@ export default function Nav() {
       className={`print:hidden fixed z-30 ${
         open
           ? 'inset-x-0 bottom-0'
-          : 'right-4 bottom-[max(1rem,env(safe-area-inset-bottom))]'
+          : // Kept well clear of the screen edges: phones treat a swipe or tap that
+            // starts at the very edge (or the home-bar zone) as "back"/"home".
+            'right-8 bottom-[calc(env(safe-area-inset-bottom)+2rem)]'
       }`}
     >
       {open ? (
@@ -79,9 +81,9 @@ export default function Nav() {
           onClick={() => setOpen(true)}
           aria-label={current ? `Menu — you are in ${current.label}` : 'Menu'}
           aria-expanded={false}
-          className="flex h-12 w-12 items-center justify-center rounded-full border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-sky-600 dark:text-sky-400 shadow-lg transition-colors hover:bg-sky-50 dark:hover:bg-neutral-800 active:bg-sky-100 dark:active:bg-neutral-700"
+          className="flex h-14 w-14 items-center justify-center rounded-full border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-sky-600 dark:text-sky-400 shadow-lg transition-colors hover:bg-sky-50 dark:hover:bg-neutral-800 active:bg-sky-100 dark:active:bg-neutral-700"
         >
-          <CurrentIcon size={22} strokeWidth={1.75} />
+          <CurrentIcon size={26} strokeWidth={1.75} />
         </button>
       )}
     </nav>

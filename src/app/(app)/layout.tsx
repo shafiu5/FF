@@ -11,7 +11,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen flex flex-col">
-      <div className="flex-1 pb-24">{children}</div>
+      <div className="flex-1 pb-32">{children}</div>
       <Nav />
     </div>
   )
