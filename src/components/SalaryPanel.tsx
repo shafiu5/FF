@@ -1,11 +1,12 @@
 'use client'
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Plus, X, Trash2, Pencil, ChevronDown, ChevronRight, ArrowLeft } from 'lucide-react'
+import { Plus, X, Trash2, Pencil, ChevronDown, ChevronRight, ArrowLeft, Download } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { formatMVR } from '@/lib/currency'
 import { SkeletonList } from '@/components/Skeleton'
 import { useLiveRefresh } from '@/lib/useLiveRefresh'
+import { BANKS, bankName, downloadMibXlsx, downloadMibCsv, type MibPayment } from '@/lib/mibExport'
 import type {
   Employee,
   SalaryRun,
@@ -100,6 +101,9 @@ export default function SalaryPanel() {
   const [empPhone, setEmpPhone] = useState('')
   const [empActive, setEmpActive] = useState(true)
   const [empNotes, setEmpNotes] = useState('')
+  const [empBankCode, setEmpBankCode] = useState('')
+  const [empBankAccountNo, setEmpBankAccountNo] = useState('')
+  const [empBankAccountName, setEmpBankAccountName] = useState('')
   const [savingEmployee, setSavingEmployee] = useState(false)
   const [employeeError, setEmployeeError] = useState<string | null>(null)
   const [deletingEmployeeId, setDeletingEmployeeId] = useState<string | null>(null)
@@ -124,6 +128,9 @@ export default function SalaryPanel() {
     setEmpPhone('')
     setEmpActive(true)
     setEmpNotes('')
+    setEmpBankCode('')
+    setEmpBankAccountNo('')
+    setEmpBankAccountName('')
   }
 
   function startAddEmployee() {
@@ -142,6 +149,9 @@ export default function SalaryPanel() {
     setEmpPhone(String(emp.phone_allowance))
     setEmpActive(emp.active)
     setEmpNotes(emp.notes)
+    setEmpBankCode(emp.bank_code ?? '')
+    setEmpBankAccountNo(emp.bank_account_no ?? '')
+    setEmpBankAccountName(emp.bank_account_name ?? '')
     setEditingEmployeeId(emp.id)
     setEmployeeError(null)
     setShowAddEmployee(true)
@@ -151,6 +161,17 @@ export default function SalaryPanel() {
     e.preventDefault()
     setSavingEmployee(true)
     setEmployeeError(null)
+    const accountNo = empBankAccountNo.replace(/\s/g, '')
+    if (accountNo && !/^\d+$/.test(accountNo)) {
+      setSavingEmployee(false)
+      setEmployeeError('Account number should be digits only.')
+      return
+    }
+    if (accountNo && !empBankCode) {
+      setSavingEmployee(false)
+      setEmployeeError('Choose the bank for this account number.')
+      return
+    }
     const payload = {
       name: empName.trim(),
       role: empRole.trim(),
@@ -160,6 +181,9 @@ export default function SalaryPanel() {
       phone_allowance: Number(empPhone) || 0,
       active: empActive,
       notes: empNotes,
+      bank_code: empBankCode,
+      bank_account_no: empBankAccountNo.replace(/\s/g, ''),
+      bank_account_name: empBankAccountName.trim().toUpperCase(),
     }
     const { error } = editingEmployeeId
       ? await supabase.from('employees').update(payload).eq('id', editingEmployeeId)
@@ -612,6 +636,53 @@ export default function SalaryPanel() {
     if (selectedRunId) await loadRunDetail(selectedRunId)
   }
 
+  // -- MIB bulk transfer export --
+  // Remarks default to "Salary for Nov" for the open run; an edit only
+  // sticks to the run it was typed on.
+  const [mibRemarksEdit, setMibRemarksEdit] = useState<{ runId: string; text: string } | null>(null)
+  const mibRemarks = (() => {
+    if (!selectedRun) return ''
+    if (mibRemarksEdit?.runId === selectedRun.id) return mibRemarksEdit.text
+    const [y, m] = selectedRun.period_month.split('-').map(Number)
+    return `Salary for ${new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short' })}`
+  })()
+  function setMibRemarks(text: string) {
+    if (selectedRun) setMibRemarksEdit({ runId: selectedRun.id, text })
+  }
+
+  // Who goes into the bank file, and who can't yet: anyone without bank
+  // details, or whose net pay is zero or less after deductions.
+  const mibExport = useMemo(() => {
+    const payments: MibPayment[] = []
+    const missingBank: string[] = []
+    const nothingToPay: string[] = []
+    for (const slip of runSlips) {
+      const employee = employees.find((e) => e.id === slip.employee_id)
+      const name = employee?.name ?? 'Employee'
+      const amount = slipTotal(slip)
+      if (!employee?.bank_code || !employee.bank_account_no) {
+        missingBank.push(name)
+        continue
+      }
+      if (amount <= 0) {
+        nothingToPay.push(name)
+        continue
+      }
+      payments.push({
+        accountName: employee.bank_account_name || employee.name,
+        bankCode: employee.bank_code,
+        accountNo: employee.bank_account_no,
+        amount,
+      })
+    }
+    const total = payments.reduce((s, p) => s + p.amount, 0)
+    return { payments, missingBank, nothingToPay, total }
+  }, [runSlips, runTrips, runDeductions, employees])
+
+  function mibFilename(): string {
+    return `MIB-salary-${selectedRun ? selectedRun.period_month.slice(0, 7) : 'run'}`
+  }
+
   // -- confirm run --
   const [payDate, setPayDate] = useState('')
   const [confirmChecked, setConfirmChecked] = useState(false)
@@ -804,6 +875,36 @@ export default function SalaryPanel() {
                   className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
                 />
               </div>
+              <div className="space-y-2 rounded-lg border border-gray-200 dark:border-neutral-800 p-3">
+                <p className="text-xs text-gray-500 dark:text-gray-400">Bank details (for the MIB salary file)</p>
+                <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+                  <select
+                    value={empBankCode}
+                    onChange={(e) => setEmpBankCode(e.target.value)}
+                    className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+                  >
+                    <option value="">Bank…</option>
+                    {BANKS.map((b) => (
+                      <option key={b.code} value={b.code}>
+                        {b.name} · {b.code}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={empBankAccountNo}
+                    onChange={(e) => setEmpBankAccountNo(e.target.value)}
+                    inputMode="numeric"
+                    placeholder="Account number"
+                    className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+                  />
+                </div>
+                <input
+                  value={empBankAccountName}
+                  onChange={(e) => setEmpBankAccountName(e.target.value)}
+                  placeholder={empName ? `Name on account (blank = ${empName.toUpperCase()})` : 'Name on account'}
+                  className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 uppercase placeholder:normal-case"
+                />
+              </div>
               <textarea
                 value={empNotes}
                 onChange={(e) => setEmpNotes(e.target.value)}
@@ -853,7 +954,12 @@ export default function SalaryPanel() {
                     </p>
                     <p className="text-xs text-gray-400 dark:text-gray-500">
                       {vessels.find((v) => v.id === emp.default_vessel_id)?.name ?? 'Unassigned'} ·{' '}
-                      {formatMVR(emp.basic_salary + emp.food_allowance + emp.phone_allowance)} salary
+                      {formatMVR(emp.basic_salary + emp.food_allowance + emp.phone_allowance)} salary ·{' '}
+                      {emp.bank_code && emp.bank_account_no ? (
+                        `${bankName(emp.bank_code)} ${emp.bank_account_no}`
+                      ) : (
+                        <span className="text-amber-600 dark:text-amber-400">No bank details</span>
+                      )}
                     </p>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
@@ -1401,6 +1507,55 @@ export default function SalaryPanel() {
                         </div>
                       )
                     })}
+                  </div>
+                )}
+
+                {runSlips.length > 0 && (
+                  <div className="rounded-2xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 space-y-3">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className="font-medium text-sm">MIB bulk transfer file</p>
+                      <p className="text-sm text-gray-500 dark:text-gray-400">
+                        {mibExport.payments.length} {mibExport.payments.length === 1 ? 'payment' : 'payments'} ·{' '}
+                        {formatMVR(mibExport.total)}
+                      </p>
+                    </div>
+                    <div>
+                      <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">Remarks (every row)</label>
+                      <input
+                        value={mibRemarks}
+                        onChange={(e) => setMibRemarks(e.target.value)}
+                        className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm"
+                      />
+                    </div>
+                    {mibExport.missingBank.length > 0 && (
+                      <p className="text-sm text-amber-600 dark:text-amber-400">
+                        Left out — no bank details: {mibExport.missingBank.join(', ')}. Add them under Employees.
+                      </p>
+                    )}
+                    {mibExport.nothingToPay.length > 0 && (
+                      <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Left out — nothing to pay after deductions: {mibExport.nothingToPay.join(', ')}.
+                      </p>
+                    )}
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => downloadMibXlsx(mibExport.payments, mibRemarks.trim(), mibFilename())}
+                        disabled={mibExport.payments.length === 0}
+                        className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 text-white px-3 py-2 text-sm font-medium transition-colors hover:bg-sky-700 active:bg-sky-800 disabled:opacity-50"
+                      >
+                        <Download size={16} strokeWidth={1.75} />
+                        Download (.xlsx)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => downloadMibCsv(mibExport.payments, mibRemarks.trim(), mibFilename())}
+                        disabled={mibExport.payments.length === 0}
+                        className="rounded-lg border border-gray-300 dark:border-neutral-700 px-3 py-2 text-sm font-medium transition-colors hover:bg-gray-50 dark:hover:bg-neutral-800 disabled:opacity-50"
+                      >
+                        .csv
+                      </button>
+                    </div>
                   </div>
                 )}
 

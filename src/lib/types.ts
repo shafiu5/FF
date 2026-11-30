@@ -96,6 +96,9 @@ export type Employee = {
   phone_allowance: number
   active: boolean
   notes: string
+  bank_code: string
+  bank_account_no: string
+  bank_account_name: string
   created_at: string
 }
 
