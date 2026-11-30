@@ -1,5 +1,3 @@
-import * as XLSX from 'xlsx'
-
 // Receiving banks as MIB's bulk transfer sheet names them (SWIFT codes).
 export const BANKS: { code: string; name: string }[] = [
   { code: 'MADVMVMV', name: 'MIB' },
@@ -50,23 +48,6 @@ function rows(payments: MibPayment[], remarks: string): (string | number)[][] {
     amountValue(p.amount),
     remarks,
   ])
-}
-
-// .xlsx keeps ACCOUNT NO as text, so a long number like 90103100026461000
-// isn't turned into 9.0103E+16 when the file is opened in Excel.
-export function downloadMibXlsx(payments: MibPayment[], remarks: string, filename: string) {
-  const sheet = XLSX.utils.aoa_to_sheet([HEADERS, ...rows(payments, remarks)])
-  for (let r = 1; r <= payments.length; r++) {
-    const cell = sheet[XLSX.utils.encode_cell({ r, c: 3 })]
-    if (cell) {
-      cell.t = 's'
-      cell.z = '@'
-    }
-  }
-  sheet['!cols'] = [{ wch: 10 }, { wch: 34 }, { wch: 11 }, { wch: 20 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 20 }]
-  const workbook = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(workbook, sheet, 'Sheet1')
-  XLSX.writeFile(workbook, `${filename}.xlsx`)
 }
 
 function csvCell(value: string | number): string {

@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { formatMVR } from '@/lib/currency'
 import { SkeletonList } from '@/components/Skeleton'
 import { useLiveRefresh } from '@/lib/useLiveRefresh'
-import { BANKS, bankName, downloadMibXlsx, downloadMibCsv, type MibPayment } from '@/lib/mibExport'
+import { BANKS, bankName, downloadMibCsv, type MibPayment } from '@/lib/mibExport'
 import type {
   Employee,
   SalaryRun,
@@ -1537,25 +1537,19 @@ export default function SalaryPanel() {
                         Left out — nothing to pay after deductions: {mibExport.nothingToPay.join(', ')}.
                       </p>
                     )}
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => downloadMibXlsx(mibExport.payments, mibRemarks.trim(), mibFilename())}
-                        disabled={mibExport.payments.length === 0}
-                        className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 text-white px-3 py-2 text-sm font-medium transition-colors hover:bg-sky-700 active:bg-sky-800 disabled:opacity-50"
-                      >
-                        <Download size={16} strokeWidth={1.75} />
-                        Download (.xlsx)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => downloadMibCsv(mibExport.payments, mibRemarks.trim(), mibFilename())}
-                        disabled={mibExport.payments.length === 0}
-                        className="rounded-lg border border-gray-300 dark:border-neutral-700 px-3 py-2 text-sm font-medium transition-colors hover:bg-gray-50 dark:hover:bg-neutral-800 disabled:opacity-50"
-                      >
-                        .csv
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => downloadMibCsv(mibExport.payments, mibRemarks.trim(), mibFilename())}
+                      disabled={mibExport.payments.length === 0}
+                      className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 text-white px-3 py-2 text-sm font-medium transition-colors hover:bg-sky-700 active:bg-sky-800 disabled:opacity-50"
+                    >
+                      <Download size={16} strokeWidth={1.75} />
+                      Download MIB file (.csv)
+                    </button>
+                    <p className="text-xs text-gray-400 dark:text-gray-500">
+                      Upload it to Faisanet as it is. Opening and re-saving it in Excel can turn long account
+                      numbers into 9.01E+16.
+                    </p>
                   </div>
                 )}
 
