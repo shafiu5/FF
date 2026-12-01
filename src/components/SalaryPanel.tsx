@@ -288,7 +288,7 @@ export default function SalaryPanel() {
               </div>
               <div className="space-y-2 rounded-lg border border-gray-200 dark:border-neutral-800 p-3">
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Bank details (BML accounts go in the BML salary file, all others in the MIB file)
+                  Bank details (BML accounts with an ID card go in the BML salary file, all others in the MIB file)
                 </p>
                 <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
                   <select
@@ -320,7 +320,7 @@ export default function SalaryPanel() {
                 <input
                   value={empIdCard}
                   onChange={(e) => setEmpIdCard(e.target.value)}
-                  placeholder={empBankCode === BML_CODE ? 'ID card no. (needed for BML), e.g. A123456' : 'ID card no., e.g. A123456'}
+                  placeholder={empBankCode === BML_CODE ? 'ID card no. (for the BML file), e.g. A123456' : 'ID card no., e.g. A123456'}
                   className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 uppercase placeholder:normal-case"
                 />
               </div>
@@ -830,15 +830,15 @@ export default function SalaryPanel() {
     if (selectedRun) setMibRemarksEdit({ runId: selectedRun.id, text })
   }
 
-  // Split the run into the two bank uploads: BML account holders go in the
-  // BML bulk posting file, everyone else in the MIB bulk transfer file.
-  // Left out (and listed): no bank details, BML holders with no ID card,
-  // and anyone with nothing to pay after deductions.
+  // Split the run into the two bank uploads: BML account holders with an ID
+  // card go in the BML bulk posting file (it needs id_card); everyone else,
+  // including BML holders without one, goes in the MIB bulk transfer file.
+  // Left out (and listed): no bank details, or nothing to pay after deductions.
   const bankExport = useMemo(() => {
     const mib: BankPayment[] = []
     const bml: BankPayment[] = []
     const missingBank: string[] = []
-    const missingIdCard: string[] = []
+    const bmlViaMib: string[] = []
     const nothingToPay: string[] = []
     for (const slip of runSlips) {
       const employee = employees.find((e) => e.id === slip.employee_id)
@@ -859,18 +859,15 @@ export default function SalaryPanel() {
         accountNo: employee.bank_account_no,
         amount,
       }
-      if (employee.bank_code === BML_CODE) {
-        if (!payment.idCard.trim()) {
-          missingIdCard.push(name)
-          continue
-        }
+      if (employee.bank_code === BML_CODE && payment.idCard.trim()) {
         bml.push(payment)
       } else {
+        if (employee.bank_code === BML_CODE) bmlViaMib.push(name)
         mib.push(payment)
       }
     }
     const sum = (list: BankPayment[]) => list.reduce((s, p) => s + p.amount, 0)
-    return { mib, bml, mibTotal: sum(mib), bmlTotal: sum(bml), missingBank, missingIdCard, nothingToPay }
+    return { mib, bml, mibTotal: sum(mib), bmlTotal: sum(bml), missingBank, bmlViaMib, nothingToPay }
   }, [runSlips, runTrips, runDeductions, employees])
 
   function bankFilename(bank: 'MIB' | 'BML'): string {
@@ -1616,7 +1613,9 @@ export default function SalaryPanel() {
                           {bankExport.mib.length} {bankExport.mib.length === 1 ? 'payment' : 'payments'} · {formatMVR(bankExport.mibTotal)}
                         </p>
                       </div>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">MIB and other banks, except BML</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        MIB and other banks, plus BML accounts with no ID card
+                      </p>
                       <div>
                         <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">Remarks (every row)</label>
                         <input
@@ -1643,7 +1642,7 @@ export default function SalaryPanel() {
                           {bankExport.bml.length} {bankExport.bml.length === 1 ? 'payment' : 'payments'} · {formatMVR(bankExport.bmlTotal)}
                         </p>
                       </div>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">BML account holders only</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">BML account holders with an ID card</p>
                       <button
                         type="button"
                         onClick={() => downloadBmlCsv(bankExport.bml, bankFilename('BML'))}
@@ -1660,9 +1659,9 @@ export default function SalaryPanel() {
                         Left out — no bank details: {bankExport.missingBank.join(', ')}. Add them under Employees.
                       </p>
                     )}
-                    {bankExport.missingIdCard.length > 0 && (
-                      <p className="text-sm text-amber-600 dark:text-amber-400">
-                        Left out of BML — no ID card number: {bankExport.missingIdCard.join(', ')}. Add it under Employees.
+                    {bankExport.bmlViaMib.length > 0 && (
+                      <p className="text-sm text-gray-500 dark:text-gray-400">
+                        BML accounts in the MIB file (no ID card): {bankExport.bmlViaMib.join(', ')}.
                       </p>
                     )}
                     {bankExport.nothingToPay.length > 0 && (
