@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { formatMVR } from '@/lib/currency'
 import { SkeletonList } from '@/components/Skeleton'
 import { useLiveRefresh } from '@/lib/useLiveRefresh'
-import { BANKS, bankName, downloadMibCsv, type MibPayment } from '@/lib/mibExport'
+import { BANKS, BML_CODE, bankName, downloadMibCsv, downloadBmlCsv, type BankPayment } from '@/lib/bankExport'
 import type {
   Employee,
   SalaryRun,
@@ -104,6 +104,7 @@ export default function SalaryPanel() {
   const [empBankCode, setEmpBankCode] = useState('')
   const [empBankAccountNo, setEmpBankAccountNo] = useState('')
   const [empBankAccountName, setEmpBankAccountName] = useState('')
+  const [empIdCard, setEmpIdCard] = useState('')
   const [savingEmployee, setSavingEmployee] = useState(false)
   const [employeeError, setEmployeeError] = useState<string | null>(null)
   const [deletingEmployeeId, setDeletingEmployeeId] = useState<string | null>(null)
@@ -131,6 +132,7 @@ export default function SalaryPanel() {
     setEmpBankCode('')
     setEmpBankAccountNo('')
     setEmpBankAccountName('')
+    setEmpIdCard('')
   }
 
   function startAddEmployee() {
@@ -152,6 +154,7 @@ export default function SalaryPanel() {
     setEmpBankCode(emp.bank_code ?? '')
     setEmpBankAccountNo(emp.bank_account_no ?? '')
     setEmpBankAccountName(emp.bank_account_name ?? '')
+    setEmpIdCard(emp.id_card ?? '')
     setEditingEmployeeId(emp.id)
     setEmployeeError(null)
     setShowAddEmployee(true)
@@ -165,6 +168,11 @@ export default function SalaryPanel() {
     if (accountNo && !/^\d+$/.test(accountNo)) {
       setSavingEmployee(false)
       setEmployeeError('Account number should be digits only.')
+      return
+    }
+    if (empIdCard.trim() && !/^A\d{6}$/i.test(empIdCard.trim())) {
+      setSavingEmployee(false)
+      setEmployeeError('ID card should look like A123456.')
       return
     }
     if (accountNo && !empBankCode) {
@@ -184,6 +192,7 @@ export default function SalaryPanel() {
       bank_code: empBankCode,
       bank_account_no: empBankAccountNo.replace(/\s/g, ''),
       bank_account_name: empBankAccountName.trim().toUpperCase(),
+      id_card: empIdCard.trim().toUpperCase(),
     }
     const { error } = editingEmployeeId
       ? await supabase.from('employees').update(payload).eq('id', editingEmployeeId)
@@ -650,11 +659,15 @@ export default function SalaryPanel() {
     if (selectedRun) setMibRemarksEdit({ runId: selectedRun.id, text })
   }
 
-  // Who goes into the bank file, and who can't yet: anyone without bank
-  // details, or whose net pay is zero or less after deductions.
-  const mibExport = useMemo(() => {
-    const payments: MibPayment[] = []
+  // Split the run into the two bank uploads: BML account holders go in the
+  // BML bulk posting file, everyone else in the MIB bulk transfer file.
+  // Left out (and listed): no bank details, BML holders with no ID card,
+  // and anyone with nothing to pay after deductions.
+  const bankExport = useMemo(() => {
+    const mib: BankPayment[] = []
+    const bml: BankPayment[] = []
     const missingBank: string[] = []
+    const missingIdCard: string[] = []
     const nothingToPay: string[] = []
     for (const slip of runSlips) {
       const employee = employees.find((e) => e.id === slip.employee_id)
@@ -668,19 +681,29 @@ export default function SalaryPanel() {
         nothingToPay.push(name)
         continue
       }
-      payments.push({
+      const payment: BankPayment = {
+        idCard: employee.id_card ?? '',
         accountName: employee.bank_account_name || employee.name,
         bankCode: employee.bank_code,
         accountNo: employee.bank_account_no,
         amount,
-      })
+      }
+      if (employee.bank_code === BML_CODE) {
+        if (!payment.idCard.trim()) {
+          missingIdCard.push(name)
+          continue
+        }
+        bml.push(payment)
+      } else {
+        mib.push(payment)
+      }
     }
-    const total = payments.reduce((s, p) => s + p.amount, 0)
-    return { payments, missingBank, nothingToPay, total }
+    const sum = (list: BankPayment[]) => list.reduce((s, p) => s + p.amount, 0)
+    return { mib, bml, mibTotal: sum(mib), bmlTotal: sum(bml), missingBank, missingIdCard, nothingToPay }
   }, [runSlips, runTrips, runDeductions, employees])
 
-  function mibFilename(): string {
-    return `MIB-salary-${selectedRun ? selectedRun.period_month.slice(0, 7) : 'run'}`
+  function bankFilename(bank: 'MIB' | 'BML'): string {
+    return `${bank}-salary-${selectedRun ? selectedRun.period_month.slice(0, 7) : 'run'}`
   }
 
   // -- confirm run --
@@ -876,7 +899,9 @@ export default function SalaryPanel() {
                 />
               </div>
               <div className="space-y-2 rounded-lg border border-gray-200 dark:border-neutral-800 p-3">
-                <p className="text-xs text-gray-500 dark:text-gray-400">Bank details (for the MIB salary file)</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Bank details (BML accounts go in the BML salary file, all others in the MIB file)
+                </p>
                 <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
                   <select
                     value={empBankCode}
@@ -902,6 +927,12 @@ export default function SalaryPanel() {
                   value={empBankAccountName}
                   onChange={(e) => setEmpBankAccountName(e.target.value)}
                   placeholder={empName ? `Name on account (blank = ${empName.toUpperCase()})` : 'Name on account'}
+                  className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 uppercase placeholder:normal-case"
+                />
+                <input
+                  value={empIdCard}
+                  onChange={(e) => setEmpIdCard(e.target.value)}
+                  placeholder={empBankCode === BML_CODE ? 'ID card no. (needed for BML), e.g. A123456' : 'ID card no., e.g. A123456'}
                   className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 uppercase placeholder:normal-case"
                 />
               </div>
@@ -1512,43 +1543,72 @@ export default function SalaryPanel() {
 
                 {runSlips.length > 0 && (
                   <div className="rounded-2xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 space-y-3">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="font-medium text-sm">MIB bulk transfer file</p>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">
-                        {mibExport.payments.length} {mibExport.payments.length === 1 ? 'payment' : 'payments'} ·{' '}
-                        {formatMVR(mibExport.total)}
-                      </p>
+                    <p className="font-medium text-sm">Bank salary files</p>
+
+                    <div className="space-y-2">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-sm font-medium">MIB · Faisanet bulk transfer</p>
+                        <p className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                          {bankExport.mib.length} {bankExport.mib.length === 1 ? 'payment' : 'payments'} · {formatMVR(bankExport.mibTotal)}
+                        </p>
+                      </div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">MIB and other banks, except BML</p>
+                      <div>
+                        <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">Remarks (every row)</label>
+                        <input
+                          value={mibRemarks}
+                          onChange={(e) => setMibRemarks(e.target.value)}
+                          className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => downloadMibCsv(bankExport.mib, mibRemarks.trim(), bankFilename('MIB'))}
+                        disabled={bankExport.mib.length === 0}
+                        className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 text-white px-3 py-2 text-sm font-medium transition-colors hover:bg-sky-700 active:bg-sky-800 disabled:opacity-50"
+                      >
+                        <Download size={16} strokeWidth={1.75} />
+                        Download MIB file (.csv)
+                      </button>
                     </div>
-                    <div>
-                      <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">Remarks (every row)</label>
-                      <input
-                        value={mibRemarks}
-                        onChange={(e) => setMibRemarks(e.target.value)}
-                        className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm"
-                      />
+
+                    <div className="space-y-2 border-t border-gray-200 dark:border-neutral-800 pt-3">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-sm font-medium">BML · bulk posting</p>
+                        <p className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                          {bankExport.bml.length} {bankExport.bml.length === 1 ? 'payment' : 'payments'} · {formatMVR(bankExport.bmlTotal)}
+                        </p>
+                      </div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">BML account holders only</p>
+                      <button
+                        type="button"
+                        onClick={() => downloadBmlCsv(bankExport.bml, bankFilename('BML'))}
+                        disabled={bankExport.bml.length === 0}
+                        className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 text-white px-3 py-2 text-sm font-medium transition-colors hover:bg-sky-700 active:bg-sky-800 disabled:opacity-50"
+                      >
+                        <Download size={16} strokeWidth={1.75} />
+                        Download BML file (.csv)
+                      </button>
                     </div>
-                    {mibExport.missingBank.length > 0 && (
+
+                    {bankExport.missingBank.length > 0 && (
                       <p className="text-sm text-amber-600 dark:text-amber-400">
-                        Left out — no bank details: {mibExport.missingBank.join(', ')}. Add them under Employees.
+                        Left out — no bank details: {bankExport.missingBank.join(', ')}. Add them under Employees.
                       </p>
                     )}
-                    {mibExport.nothingToPay.length > 0 && (
+                    {bankExport.missingIdCard.length > 0 && (
+                      <p className="text-sm text-amber-600 dark:text-amber-400">
+                        Left out of BML — no ID card number: {bankExport.missingIdCard.join(', ')}. Add it under Employees.
+                      </p>
+                    )}
+                    {bankExport.nothingToPay.length > 0 && (
                       <p className="text-sm text-gray-500 dark:text-gray-400">
-                        Left out — nothing to pay after deductions: {mibExport.nothingToPay.join(', ')}.
+                        Left out — nothing to pay after deductions: {bankExport.nothingToPay.join(', ')}.
                       </p>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => downloadMibCsv(mibExport.payments, mibRemarks.trim(), mibFilename())}
-                      disabled={mibExport.payments.length === 0}
-                      className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 text-white px-3 py-2 text-sm font-medium transition-colors hover:bg-sky-700 active:bg-sky-800 disabled:opacity-50"
-                    >
-                      <Download size={16} strokeWidth={1.75} />
-                      Download MIB file (.csv)
-                    </button>
                     <p className="text-xs text-gray-400 dark:text-gray-500">
-                      Upload it to Faisanet as it is. Opening and re-saving it in Excel can turn long account
-                      numbers into 9.01E+16.
+                      Upload each file as it is. Opening and re-saving it in Excel can turn long account numbers
+                      into 9.01E+16.
                     </p>
                   </div>
                 )}

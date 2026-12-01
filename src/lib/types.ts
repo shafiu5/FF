@@ -99,6 +99,7 @@ export type Employee = {
   bank_code: string
   bank_account_no: string
   bank_account_name: string
+  id_card: string
   created_at: string
 }
 
