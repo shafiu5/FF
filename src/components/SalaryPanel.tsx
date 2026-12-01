@@ -143,6 +143,10 @@ export default function SalaryPanel() {
   }
 
   function startEditEmployee(emp: Employee) {
+    if (editingEmployeeId === emp.id) {
+      closeEmployeeForm()
+      return
+    }
     setEmpName(emp.name)
     setEmpRole(emp.role)
     setEmpVesselId(emp.default_vessel_id ?? '')
@@ -206,6 +210,173 @@ export default function SalaryPanel() {
     setEditingEmployeeId(null)
     resetEmployeeForm()
     loadAll()
+  }
+
+  function closeEmployeeForm() {
+    setShowAddEmployee(false)
+    setEditingEmployeeId(null)
+    setEmployeeError(null)
+    resetEmployeeForm()
+  }
+
+  // Add form sits at the top of the list; edit form opens inside the
+  // employee's own card (inline).
+  function renderEmployeeForm(inline = false) {
+    return (
+            <form
+              onSubmit={saveEmployee}
+              className={
+                inline
+                  ? 'px-4 pb-4 pt-1 space-y-3'
+                  : 'rounded-2xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 space-y-3'
+              }
+            >
+              <input
+                required
+                value={empName}
+                onChange={(e) => setEmpName(e.target.value)}
+                placeholder="Name"
+                className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+              />
+              <input
+                value={empRole}
+                onChange={(e) => setEmpRole(e.target.value)}
+                placeholder="Role (optional)"
+                className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+              />
+              <select
+                value={empVesselId}
+                onChange={(e) => setEmpVesselId(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+              >
+                <option value="">Unassigned (fleet-wide)</option>
+                {vessels.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  required
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={empBasic}
+                  onChange={(e) => setEmpBasic(e.target.value)}
+                  placeholder="Basic salary"
+                  className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={empFood}
+                  onChange={(e) => setEmpFood(e.target.value)}
+                  placeholder="Food allowance"
+                  className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={empPhone}
+                  onChange={(e) => setEmpPhone(e.target.value)}
+                  placeholder="Phone allowance"
+                  className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+                />
+              </div>
+              <div className="space-y-2 rounded-lg border border-gray-200 dark:border-neutral-800 p-3">
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Bank details (BML accounts go in the BML salary file, all others in the MIB file)
+                </p>
+                <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+                  <select
+                    value={empBankCode}
+                    onChange={(e) => setEmpBankCode(e.target.value)}
+                    className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+                  >
+                    <option value="">Bank…</option>
+                    {BANKS.map((b) => (
+                      <option key={b.code} value={b.code}>
+                        {b.name} · {b.code}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={empBankAccountNo}
+                    onChange={(e) => setEmpBankAccountNo(e.target.value)}
+                    inputMode="numeric"
+                    placeholder="Account number"
+                    className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+                  />
+                </div>
+                <input
+                  value={empBankAccountName}
+                  onChange={(e) => setEmpBankAccountName(e.target.value)}
+                  placeholder={empName ? `Name on account (blank = ${empName.toUpperCase()})` : 'Name on account'}
+                  className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 uppercase placeholder:normal-case"
+                />
+                <input
+                  value={empIdCard}
+                  onChange={(e) => setEmpIdCard(e.target.value)}
+                  placeholder={empBankCode === BML_CODE ? 'ID card no. (needed for BML), e.g. A123456' : 'ID card no., e.g. A123456'}
+                  className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 uppercase placeholder:normal-case"
+                />
+              </div>
+              <textarea
+                value={empNotes}
+                onChange={(e) => setEmpNotes(e.target.value)}
+                placeholder="Notes (optional)"
+                rows={2}
+                className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+              />
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={empActive}
+                  onChange={(e) => setEmpActive(e.target.checked)}
+                  className="rounded border-gray-300 dark:border-neutral-700"
+                />
+                Active (included in new salary runs)
+              </label>
+              {employeeError && <p className="text-sm text-red-600 dark:text-red-400">{employeeError}</p>}
+              <div className="flex gap-2">
+                <button
+                  disabled={savingEmployee}
+                  className="flex-1 rounded-lg bg-sky-600 text-white py-2 font-medium transition-colors hover:bg-sky-700 active:bg-sky-800 disabled:opacity-50 disabled:hover:bg-sky-600"
+                >
+                  {savingEmployee ? 'Saving…' : editingEmployeeId ? 'Save changes' : 'Add employee'}
+                </button>
+                {inline && (
+                  <button
+                    type="button"
+                    onClick={closeEmployeeForm}
+                    className="rounded-lg border border-gray-300 dark:border-neutral-700 px-4 py-2 font-medium transition-colors hover:bg-gray-50 dark:hover:bg-neutral-800"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </form>
+    )
+  }
+
+  // Delete needs two taps: the first arms it for 3 seconds.
+  const [confirmDeleteEmployeeId, setConfirmDeleteEmployeeId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!confirmDeleteEmployeeId) return
+    const t = setTimeout(() => setConfirmDeleteEmployeeId(null), 3000)
+    return () => clearTimeout(t)
+  }, [confirmDeleteEmployeeId])
+
+  function onDeleteEmployeeClick(id: string) {
+    if (confirmDeleteEmployeeId !== id) {
+      setConfirmDeleteEmployeeId(id)
+      return
+    }
+    setConfirmDeleteEmployeeId(null)
+    deleteEmployee(id)
   }
 
   async function deleteEmployee(id: string) {
@@ -830,137 +1001,15 @@ export default function SalaryPanel() {
           <div className="flex items-center justify-between">
             <h2 className="font-semibold">Employees</h2>
             <button
-              onClick={() => (showAddEmployee ? setShowAddEmployee(false) : startAddEmployee())}
+              onClick={() => (showAddEmployee && !editingEmployeeId ? closeEmployeeForm() : startAddEmployee())}
               className="flex items-center gap-1.5 rounded-lg bg-sky-600 text-white px-4 py-2 text-sm font-medium transition-colors hover:bg-sky-700 active:bg-sky-800"
             >
-              {showAddEmployee ? <X size={16} strokeWidth={1.75} /> : <Plus size={16} strokeWidth={1.75} />}
-              {showAddEmployee ? 'Cancel' : 'Add employee'}
+              {showAddEmployee && !editingEmployeeId ? <X size={16} strokeWidth={1.75} /> : <Plus size={16} strokeWidth={1.75} />}
+              {showAddEmployee && !editingEmployeeId ? 'Cancel' : 'Add employee'}
             </button>
           </div>
 
-          {showAddEmployee && (
-            <form
-              onSubmit={saveEmployee}
-              className="rounded-2xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 space-y-3"
-            >
-              <input
-                required
-                value={empName}
-                onChange={(e) => setEmpName(e.target.value)}
-                placeholder="Name"
-                className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
-              />
-              <input
-                value={empRole}
-                onChange={(e) => setEmpRole(e.target.value)}
-                placeholder="Role (optional)"
-                className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
-              />
-              <select
-                value={empVesselId}
-                onChange={(e) => setEmpVesselId(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
-              >
-                <option value="">Unassigned (fleet-wide)</option>
-                {vessels.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-              <div className="grid grid-cols-3 gap-2">
-                <input
-                  required
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={empBasic}
-                  onChange={(e) => setEmpBasic(e.target.value)}
-                  placeholder="Basic salary"
-                  className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
-                />
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={empFood}
-                  onChange={(e) => setEmpFood(e.target.value)}
-                  placeholder="Food allowance"
-                  className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
-                />
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={empPhone}
-                  onChange={(e) => setEmpPhone(e.target.value)}
-                  placeholder="Phone allowance"
-                  className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
-                />
-              </div>
-              <div className="space-y-2 rounded-lg border border-gray-200 dark:border-neutral-800 p-3">
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Bank details (BML accounts go in the BML salary file, all others in the MIB file)
-                </p>
-                <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-                  <select
-                    value={empBankCode}
-                    onChange={(e) => setEmpBankCode(e.target.value)}
-                    className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
-                  >
-                    <option value="">Bank…</option>
-                    {BANKS.map((b) => (
-                      <option key={b.code} value={b.code}>
-                        {b.name} · {b.code}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    value={empBankAccountNo}
-                    onChange={(e) => setEmpBankAccountNo(e.target.value)}
-                    inputMode="numeric"
-                    placeholder="Account number"
-                    className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
-                  />
-                </div>
-                <input
-                  value={empBankAccountName}
-                  onChange={(e) => setEmpBankAccountName(e.target.value)}
-                  placeholder={empName ? `Name on account (blank = ${empName.toUpperCase()})` : 'Name on account'}
-                  className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 uppercase placeholder:normal-case"
-                />
-                <input
-                  value={empIdCard}
-                  onChange={(e) => setEmpIdCard(e.target.value)}
-                  placeholder={empBankCode === BML_CODE ? 'ID card no. (needed for BML), e.g. A123456' : 'ID card no., e.g. A123456'}
-                  className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 uppercase placeholder:normal-case"
-                />
-              </div>
-              <textarea
-                value={empNotes}
-                onChange={(e) => setEmpNotes(e.target.value)}
-                placeholder="Notes (optional)"
-                rows={2}
-                className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
-              />
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={empActive}
-                  onChange={(e) => setEmpActive(e.target.checked)}
-                  className="rounded border-gray-300 dark:border-neutral-700"
-                />
-                Active (included in new salary runs)
-              </label>
-              {employeeError && <p className="text-sm text-red-600 dark:text-red-400">{employeeError}</p>}
-              <button
-                disabled={savingEmployee}
-                className="w-full rounded-lg bg-sky-600 text-white py-2 font-medium transition-colors hover:bg-sky-700 active:bg-sky-800 disabled:opacity-50 disabled:hover:bg-sky-600"
-              >
-                {savingEmployee ? 'Saving…' : editingEmployeeId ? 'Save changes' : 'Add employee'}
-              </button>
-            </form>
-          )}
+          {showAddEmployee && !editingEmployeeId && renderEmployeeForm()}
 
           {employeeListError && <p className="text-sm text-red-600 dark:text-red-400">{employeeListError}</p>}
 
@@ -968,9 +1017,12 @@ export default function SalaryPanel() {
             <p className="text-sm text-gray-400 dark:text-gray-500">No employees yet.</p>
           ) : (
             <div className="rounded-2xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 divide-y divide-gray-100 dark:divide-neutral-800 overflow-hidden">
-              {employeesBySalaryDesc.map((emp) => (
+              {employeesBySalaryDesc.map((emp) => {
+                const editing = showAddEmployee && editingEmployeeId === emp.id
+                const armed = confirmDeleteEmployeeId === emp.id
+                return (
+                <div key={emp.id} className={editing ? 'bg-sky-50/50 dark:bg-sky-950/20' : undefined}>
                 <div
-                  key={emp.id}
                   className="flex items-center justify-between px-4 py-3 text-sm gap-2 transition-colors hover:bg-gray-50 dark:hover:bg-neutral-800/60"
                 >
                   <div className="min-w-0">
@@ -993,25 +1045,37 @@ export default function SalaryPanel() {
                       )}
                     </p>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex items-center gap-5 shrink-0">
                     <button
                       onClick={() => startEditEmployee(emp)}
-                      className="text-gray-400 hover:text-sky-600 dark:hover:text-sky-400 p-1.5 -m-1.5 rounded-md transition-colors hover:bg-sky-50 dark:hover:bg-sky-950/30 active:bg-sky-100 dark:active:bg-sky-950/50"
-                      aria-label="Edit"
+                      className={`p-1.5 -m-1.5 rounded-md transition-colors hover:bg-sky-50 dark:hover:bg-sky-950/30 active:bg-sky-100 dark:active:bg-sky-950/50 ${
+                        editing ? 'text-sky-600 dark:text-sky-400' : 'text-gray-400 hover:text-sky-600 dark:hover:text-sky-400'
+                      }`}
+                      aria-label={editing ? 'Close' : 'Edit'}
+                      aria-expanded={editing}
                     >
-                      <Pencil size={16} strokeWidth={1.75} />
+                      {editing ? <X size={16} strokeWidth={1.75} /> : <Pencil size={16} strokeWidth={1.75} />}
                     </button>
+                    <span className="h-5 w-px bg-gray-200 dark:bg-neutral-700" aria-hidden="true" />
                     <button
-                      onClick={() => deleteEmployee(emp.id)}
+                      onClick={() => onDeleteEmployeeClick(emp.id)}
                       disabled={deletingEmployeeId === emp.id}
-                      className="text-gray-400 hover:text-red-600 dark:hover:text-red-400 p-1.5 -m-1.5 rounded-md transition-colors hover:bg-red-50 dark:hover:bg-red-950/30 active:bg-red-100 dark:active:bg-red-950/50 disabled:opacity-50"
-                      aria-label="Delete"
+                      className={`flex items-center gap-1 rounded-md transition-colors disabled:opacity-50 ${
+                        armed
+                          ? 'bg-red-600 text-white px-2 py-1 -my-1 text-xs font-medium hover:bg-red-700'
+                          : 'text-gray-400 hover:text-red-600 dark:hover:text-red-400 p-1.5 -m-1.5 hover:bg-red-50 dark:hover:bg-red-950/30 active:bg-red-100 dark:active:bg-red-950/50'
+                      }`}
+                      aria-label={armed ? 'Tap again to delete' : 'Delete'}
                     >
-                      <Trash2 size={16} strokeWidth={1.75} />
+                      <Trash2 size={armed ? 14 : 16} strokeWidth={1.75} />
+                      {armed && 'Tap again'}
                     </button>
                   </div>
                 </div>
-              ))}
+                {editing && renderEmployeeForm(true)}
+                </div>
+                )
+              })}
             </div>
           )}
         </div>
