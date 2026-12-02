@@ -31,6 +31,7 @@ type ExpenseRow = {
   tax_amount: number | null
   expense_date: string
   vendor: string
+  invoice_no: string
   notes: string
   receipt_path: string | null
   recurring_expense_id: string | null
@@ -52,6 +53,7 @@ type DisplayRow = {
   taxAmount: number | null
   date: string
   vendor: string
+  invoiceNo: string
   vesselName: string
   receiptPath: string | null
 }
@@ -96,6 +98,7 @@ export default function ExpensesPage() {
   const [hasTax, setHasTax] = useState(false)
   const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [vendor, setVendor] = useState('')
+  const [invoiceNo, setInvoiceNo] = useState('')
   const [notes, setNotes] = useState('')
   const [receiptFile, setReceiptFile] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
@@ -114,6 +117,7 @@ export default function ExpensesPage() {
   const [editHasTax, setEditHasTax] = useState(false)
   const [editDate, setEditDate] = useState('')
   const [editVendor, setEditVendor] = useState('')
+  const [editInvoiceNo, setEditInvoiceNo] = useState('')
   const [editNotes, setEditNotes] = useState('')
   const [savingEdit, setSavingEdit] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
@@ -140,7 +144,7 @@ export default function ExpensesPage() {
         supabase
           .from('expenses')
           .select(
-            'id, vessel_id, category, amount, has_tax, tax_percent, tax_amount, expense_date, vendor, notes, receipt_path, recurring_expense_id, vessels(name)'
+            'id, vessel_id, category, amount, has_tax, tax_percent, tax_amount, expense_date, vendor, invoice_no, notes, receipt_path, recurring_expense_id, vessels(name)'
           )
           .order('expense_date', { ascending: false }),
         supabase
@@ -215,6 +219,7 @@ export default function ExpensesPage() {
         tax_amount: hasTax ? extractTax(Number(amount) || 0, defaultTaxPercent) : null,
         expense_date: expenseDate,
         vendor: vendor.trim(),
+        invoice_no: invoiceNo.trim(),
         notes,
       })
       .select('id')
@@ -242,6 +247,7 @@ export default function ExpensesPage() {
     setAmount('')
     setHasTax(false)
     setVendor('')
+    setInvoiceNo('')
     setNotes('')
     setReceiptFile(null)
     setShowAdd(false)
@@ -278,6 +284,7 @@ export default function ExpensesPage() {
     setEditHasTax(row.has_tax)
     setEditDate(row.expense_date)
     setEditVendor(row.vendor)
+    setEditInvoiceNo(row.invoice_no ?? '')
     setEditNotes(row.notes)
     setEditError(null)
   }
@@ -302,6 +309,7 @@ export default function ExpensesPage() {
         tax_amount: editHasTax ? extractTax(amountValue, defaultTaxPercent) : null,
         expense_date: editDate,
         vendor: editVendor.trim(),
+        invoice_no: editInvoiceNo.trim(),
         notes: editNotes,
       })
       .eq('id', id)
@@ -330,6 +338,7 @@ export default function ExpensesPage() {
       taxAmount: e.has_tax ? e.tax_amount : null,
       date: e.expense_date,
       vendor: e.vendor,
+      invoiceNo: e.invoice_no ?? '',
       vesselName: e.vessels?.name ?? 'Unassigned',
       receiptPath: e.receipt_path,
     }))
@@ -344,6 +353,7 @@ export default function ExpensesPage() {
         taxAmount: null,
         date: f.filled_at,
         vendor: `${f.quantity.toLocaleString()} L`,
+        invoiceNo: '',
         vesselName: vesselNames.get(f.vessel_id) ?? 'Unassigned',
         receiptPath: null,
       }))
@@ -551,6 +561,12 @@ export default function ExpensesPage() {
             placeholder="Vendor (optional)"
             className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
           />
+          <input
+            value={invoiceNo}
+            onChange={(e) => setInvoiceNo(e.target.value)}
+            placeholder="Invoice number (optional)"
+            className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+          />
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -619,6 +635,7 @@ export default function ExpensesPage() {
                       </p>
                       <p className="text-xs text-gray-400 dark:text-gray-500">
                         {e.date} · {e.vesselName}
+                        {e.invoiceNo && ` · Inv ${e.invoiceNo}`}
                         {e.taxAmount != null && ` · incl. ${formatMVR(e.taxAmount)} tax`}
                       </p>
                     </div>
@@ -738,6 +755,12 @@ export default function ExpensesPage() {
                         value={editVendor}
                         onChange={(ev) => setEditVendor(ev.target.value)}
                         placeholder="Vendor (optional)"
+                        className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2 py-1.5 text-sm"
+                      />
+                      <input
+                        value={editInvoiceNo}
+                        onChange={(ev) => setEditInvoiceNo(ev.target.value)}
+                        placeholder="Invoice number (optional)"
                         className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2 py-1.5 text-sm"
                       />
                       <textarea
