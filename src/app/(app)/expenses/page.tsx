@@ -12,6 +12,7 @@ import SalaryPanel from '@/components/SalaryPanel'
 import RecurringPanel, { type RecurringPanelHandle } from '@/components/RecurringPanel'
 import VendorsPanel from '@/components/VendorsPanel'
 import NewVendorPrompt from '@/components/NewVendorPrompt'
+import VendorInput from '@/components/VendorInput'
 import { vendorKey } from '@/lib/vendors'
 import ViewMenu from '@/components/ViewMenu'
 import LiveIndicator from '@/components/LiveIndicator'
@@ -480,11 +481,6 @@ export default function ExpensesPage() {
         <NewVendorPrompt key={newVendor} name={newVendor} onDone={() => setNewVendor(null)} />
       )}
 
-      <datalist id="vendor-suggestions">
-        {vendorNames.map((v) => (
-          <option key={v} value={v} />
-        ))}
-      </datalist>
       {tab === 'recurring' && <RecurringPanel ref={recurringRef} onChanged={() => load(true)} />}
 
       {tab === 'expenses' && showAdd && (
@@ -554,11 +550,10 @@ export default function ExpensesPage() {
             onChange={(e) => setExpenseDate(e.target.value)}
             className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
           />
-          <input
-            list="vendor-suggestions"
+          <VendorInput
+            vendors={vendorNames}
             value={vendor}
-            onChange={(e) => setVendor(e.target.value)}
-            placeholder="Vendor (optional)"
+            onChange={setVendor}
             className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
           />
           <input
@@ -750,11 +745,10 @@ export default function ExpensesPage() {
                         onChange={(ev) => setEditDate(ev.target.value)}
                         className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2 py-1.5 text-sm"
                       />
-                      <input
-                        list="vendor-suggestions"
+                      <VendorInput
+                        vendors={vendorNames}
                         value={editVendor}
-                        onChange={(ev) => setEditVendor(ev.target.value)}
-                        placeholder="Vendor (optional)"
+                        onChange={setEditVendor}
                         className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2 py-1.5 text-sm"
                       />
                       <input

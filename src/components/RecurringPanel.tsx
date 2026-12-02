@@ -18,6 +18,7 @@ import {
 import { SkeletonList } from '@/components/Skeleton'
 import NewVendorPrompt from '@/components/NewVendorPrompt'
 import { vendorKey } from '@/lib/vendors'
+import VendorInput from '@/components/VendorInput'
 import { useLiveRefresh } from '@/lib/useLiveRefresh'
 
 type VesselOption = { id: string; name: string }
@@ -368,18 +369,7 @@ export default function RecurringPanel({
               ))}
             </datalist>
           </div>
-          <input
-            list="recurring-vendor-suggestions"
-            value={vendor}
-            onChange={(e) => setVendor(e.target.value)}
-            placeholder="Vendor (optional)"
-            className={inputClass}
-          />
-          <datalist id="recurring-vendor-suggestions">
-            {vendorNames.map((v) => (
-              <option key={v} value={v} />
-            ))}
-          </datalist>
+          <VendorInput vendors={vendorNames} value={vendor} onChange={setVendor} className={inputClass} />
           <input
             required
             type="number"
