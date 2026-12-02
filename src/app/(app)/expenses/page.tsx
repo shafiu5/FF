@@ -10,6 +10,9 @@ import { computeIncomeTaxBreakdown, extractTax } from '@/lib/tax'
 import { currentMonthRange } from '@/lib/dateRange'
 import SalaryPanel from '@/components/SalaryPanel'
 import RecurringPanel, { type RecurringPanelHandle } from '@/components/RecurringPanel'
+import VendorsPanel from '@/components/VendorsPanel'
+import NewVendorPrompt from '@/components/NewVendorPrompt'
+import { vendorKey } from '@/lib/vendors'
 import ViewMenu from '@/components/ViewMenu'
 import LiveIndicator from '@/components/LiveIndicator'
 import { todayISO } from '@/lib/recurring'
@@ -59,11 +62,12 @@ type IncomeRow = {
   is_tax_free: boolean
 }
 
-type Tab = 'expenses' | 'recurring' | 'salary' | 'tax'
+type Tab = 'expenses' | 'recurring' | 'salary' | 'vendors' | 'tax'
 const TAB_TITLES: Record<Tab, string> = {
   expenses: 'Expenses',
   recurring: 'Recurring',
   salary: 'Salary',
+  vendors: 'Vendors',
   tax: 'Tax management',
 }
 
@@ -74,6 +78,9 @@ export default function ExpensesPage() {
   const [recurringDueCount, setRecurringDueCount] = useState(0)
 
   const [vessels, setVessels] = useState<VesselOption[]>([])
+  const [vendorNames, setVendorNames] = useState<string[]>([])
+  // Set after saving an expense whose vendor wasn't on the list yet.
+  const [newVendor, setNewVendor] = useState<string | null>(null)
   const [expenses, setExpenses] = useState<ExpenseRow[]>([])
   const [fuelCosts, setFuelCosts] = useState<FuelCostRow[]>([])
   const [income, setIncome] = useState<IncomeRow[]>([])
@@ -128,7 +135,7 @@ export default function ExpensesPage() {
       setLoadError(null)
     }
     try {
-      const [vesselsRes, expensesRes, fuelRes, settingsRes, incomeRes, incomeLinesRes, dueRes] = await Promise.all([
+      const [vesselsRes, expensesRes, fuelRes, settingsRes, incomeRes, incomeLinesRes, dueRes, vendorsRes] = await Promise.all([
         supabase.from('vessels').select('id, name').order('name'),
         supabase
           .from('expenses')
@@ -148,10 +155,13 @@ export default function ExpensesPage() {
           .select('id', { count: 'exact', head: true })
           .eq('active', true)
           .lte('next_due', todayISO()),
+        supabase.from('vendors').select('name').order('name'),
       ])
       // Only drives the "due" badge on the Recurring tab, so a failure here
       // must never block the rest of the page.
       if (!dueRes.error) setRecurringDueCount(dueRes.count ?? 0)
+      // Only feeds vendor suggestions; the page works without it.
+      if (!vendorsRes.error) setVendorNames(((vendorsRes.data as { name: string }[]) ?? []).map((v) => v.name))
       if (vesselsRes.error) throw vesselsRes.error
       if (expensesRes.error) throw expensesRes.error
       if (fuelRes.error) throw fuelRes.error
@@ -179,9 +189,16 @@ export default function ExpensesPage() {
   }
 
   useLiveRefresh(
-    ['expenses', 'income_entries', 'income_entry_lines', 'fuel_entries', 'deliveries', 'vessels', 'app_settings'],
+    ['expenses', 'income_entries', 'income_entry_lines', 'fuel_entries', 'deliveries', 'vessels', 'app_settings', 'vendors'],
     () => load(true)
   )
+
+  const knownVendors = useMemo(() => new Set(vendorNames.map(vendorKey)), [vendorNames])
+
+  // Offer to record a TIN the first time a vendor is used.
+  function promptIfNewVendor(name: string) {
+    if (name && !knownVendors.has(vendorKey(name))) setNewVendor(name)
+  }
 
   async function addExpense(e: FormEvent) {
     e.preventDefault()
@@ -197,7 +214,7 @@ export default function ExpensesPage() {
         tax_percent: hasTax ? defaultTaxPercent : null,
         tax_amount: hasTax ? extractTax(Number(amount) || 0, defaultTaxPercent) : null,
         expense_date: expenseDate,
-        vendor,
+        vendor: vendor.trim(),
         notes,
       })
       .select('id')
@@ -219,6 +236,7 @@ export default function ExpensesPage() {
       await supabase.from('expenses').update({ receipt_path: path }).eq('id', entry.id)
     }
     setSaving(false)
+    promptIfNewVendor(vendor.trim())
     setVesselId('')
     setCategory('')
     setAmount('')
@@ -283,7 +301,7 @@ export default function ExpensesPage() {
         tax_percent: editHasTax ? defaultTaxPercent : null,
         tax_amount: editHasTax ? extractTax(amountValue, defaultTaxPercent) : null,
         expense_date: editDate,
-        vendor: editVendor,
+        vendor: editVendor.trim(),
         notes: editNotes,
       })
       .eq('id', id)
@@ -293,6 +311,7 @@ export default function ExpensesPage() {
       return
     }
     setEditingId(null)
+    promptIfNewVendor(editVendor.trim())
     load()
   }
 
@@ -437,6 +456,7 @@ export default function ExpensesPage() {
               { key: 'expenses', label: 'Expenses' },
               { key: 'recurring', label: 'Recurring', badge: recurringDueCount },
               { key: 'salary', label: 'Salary' },
+              { key: 'vendors', label: 'Vendors' },
               { key: 'tax', label: 'Tax management' },
             ]}
           />
@@ -444,6 +464,17 @@ export default function ExpensesPage() {
       </div>
 
       {tab === 'salary' && <SalaryPanel />}
+      {tab === 'vendors' && <VendorsPanel />}
+
+      {tab === 'expenses' && newVendor && (
+        <NewVendorPrompt key={newVendor} name={newVendor} onDone={() => setNewVendor(null)} />
+      )}
+
+      <datalist id="vendor-suggestions">
+        {vendorNames.map((v) => (
+          <option key={v} value={v} />
+        ))}
+      </datalist>
       {tab === 'recurring' && <RecurringPanel ref={recurringRef} onChanged={() => load(true)} />}
 
       {tab === 'expenses' && showAdd && (
@@ -514,6 +545,7 @@ export default function ExpensesPage() {
             className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
           />
           <input
+            list="vendor-suggestions"
             value={vendor}
             onChange={(e) => setVendor(e.target.value)}
             placeholder="Vendor (optional)"
@@ -702,6 +734,7 @@ export default function ExpensesPage() {
                         className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2 py-1.5 text-sm"
                       />
                       <input
+                        list="vendor-suggestions"
                         value={editVendor}
                         onChange={(ev) => setEditVendor(ev.target.value)}
                         placeholder="Vendor (optional)"
