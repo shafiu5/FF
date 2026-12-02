@@ -16,6 +16,9 @@ import {
   type RecurringFrequency,
 } from '@/lib/recurring'
 import { SkeletonList } from '@/components/Skeleton'
+import NewVendorPrompt from '@/components/NewVendorPrompt'
+import { vendorKey } from '@/lib/vendors'
+import VendorInput from '@/components/VendorInput'
 import { useLiveRefresh } from '@/lib/useLiveRefresh'
 
 type VesselOption = { id: string; name: string }
@@ -75,6 +78,9 @@ export default function RecurringPanel({
   const [vessels, setVessels] = useState<VesselOption[]>([])
   const [items, setItems] = useState<Recurring[]>([])
   const [taxPercent, setTaxPercent] = useState(0)
+  const [vendorNames, setVendorNames] = useState<string[]>([])
+  // Set after saving with a vendor that wasn't on the list yet.
+  const [newVendor, setNewVendor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -107,7 +113,7 @@ export default function RecurringPanel({
       setLoadError(null)
     }
     try {
-      const [vesselsRes, itemsRes, settingsRes] = await Promise.all([
+      const [vesselsRes, itemsRes, settingsRes, vendorsRes] = await Promise.all([
         supabase.from('vessels').select('id, name').order('name'),
         supabase
           .from('recurring_expenses')
@@ -116,7 +122,10 @@ export default function RecurringPanel({
           )
           .order('next_due'),
         supabase.from('app_settings').select('tax_percent').maybeSingle(),
+        supabase.from('vendors').select('name').order('name'),
       ])
+      // Only feeds vendor suggestions; the panel works without it.
+      if (!vendorsRes.error) setVendorNames(((vendorsRes.data as { name: string }[]) ?? []).map((v) => v.name))
       if (vesselsRes.error) throw vesselsRes.error
       if (itemsRes.error) throw itemsRes.error
       if (settingsRes.error) throw settingsRes.error
@@ -135,7 +144,7 @@ export default function RecurringPanel({
     load()
   }, [])
 
-  useLiveRefresh(['recurring_expenses', 'expenses', 'vessels', 'app_settings'], () => load(true))
+  useLiveRefresh(['recurring_expenses', 'expenses', 'vessels', 'app_settings', 'vendors'], () => load(true))
 
   function resetForm() {
     setEditingId(null)
@@ -194,6 +203,7 @@ export default function RecurringPanel({
       setFormError(error.message)
       return
     }
+    if (row.vendor && !vendorNames.some((v) => vendorKey(v) === vendorKey(row.vendor))) setNewVendor(row.vendor)
     resetForm()
     setShowForm(false)
     load(true)
@@ -329,6 +339,7 @@ export default function RecurringPanel({
 
   return (
     <div className="space-y-4">
+      {newVendor && <NewVendorPrompt key={newVendor} name={newVendor} onDone={() => setNewVendor(null)} />}
       {showForm && (
         <form
           onSubmit={saveForm}
@@ -358,12 +369,7 @@ export default function RecurringPanel({
               ))}
             </datalist>
           </div>
-          <input
-            value={vendor}
-            onChange={(e) => setVendor(e.target.value)}
-            placeholder="Vendor (optional)"
-            className={inputClass}
-          />
+          <VendorInput vendors={vendorNames} value={vendor} onChange={setVendor} className={inputClass} />
           <input
             required
             type="number"

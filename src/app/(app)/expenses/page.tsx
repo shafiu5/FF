@@ -10,6 +10,10 @@ import { computeIncomeTaxBreakdown, extractTax } from '@/lib/tax'
 import { currentMonthRange } from '@/lib/dateRange'
 import SalaryPanel from '@/components/SalaryPanel'
 import RecurringPanel, { type RecurringPanelHandle } from '@/components/RecurringPanel'
+import VendorsPanel from '@/components/VendorsPanel'
+import NewVendorPrompt from '@/components/NewVendorPrompt'
+import VendorInput from '@/components/VendorInput'
+import { vendorKey } from '@/lib/vendors'
 import ViewMenu from '@/components/ViewMenu'
 import LiveIndicator from '@/components/LiveIndicator'
 import { todayISO } from '@/lib/recurring'
@@ -28,6 +32,7 @@ type ExpenseRow = {
   tax_amount: number | null
   expense_date: string
   vendor: string
+  invoice_no: string
   notes: string
   receipt_path: string | null
   recurring_expense_id: string | null
@@ -49,6 +54,7 @@ type DisplayRow = {
   taxAmount: number | null
   date: string
   vendor: string
+  invoiceNo: string
   vesselName: string
   receiptPath: string | null
 }
@@ -59,11 +65,12 @@ type IncomeRow = {
   is_tax_free: boolean
 }
 
-type Tab = 'expenses' | 'recurring' | 'salary' | 'tax'
+type Tab = 'expenses' | 'recurring' | 'salary' | 'vendors' | 'tax'
 const TAB_TITLES: Record<Tab, string> = {
   expenses: 'Expenses',
   recurring: 'Recurring',
   salary: 'Salary',
+  vendors: 'Vendors',
   tax: 'Tax management',
 }
 
@@ -74,6 +81,9 @@ export default function ExpensesPage() {
   const [recurringDueCount, setRecurringDueCount] = useState(0)
 
   const [vessels, setVessels] = useState<VesselOption[]>([])
+  const [vendorNames, setVendorNames] = useState<string[]>([])
+  // Set after saving an expense whose vendor wasn't on the list yet.
+  const [newVendor, setNewVendor] = useState<string | null>(null)
   const [expenses, setExpenses] = useState<ExpenseRow[]>([])
   const [fuelCosts, setFuelCosts] = useState<FuelCostRow[]>([])
   const [income, setIncome] = useState<IncomeRow[]>([])
@@ -89,6 +99,7 @@ export default function ExpensesPage() {
   const [hasTax, setHasTax] = useState(false)
   const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [vendor, setVendor] = useState('')
+  const [invoiceNo, setInvoiceNo] = useState('')
   const [notes, setNotes] = useState('')
   const [receiptFile, setReceiptFile] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
@@ -107,6 +118,7 @@ export default function ExpensesPage() {
   const [editHasTax, setEditHasTax] = useState(false)
   const [editDate, setEditDate] = useState('')
   const [editVendor, setEditVendor] = useState('')
+  const [editInvoiceNo, setEditInvoiceNo] = useState('')
   const [editNotes, setEditNotes] = useState('')
   const [savingEdit, setSavingEdit] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
@@ -128,12 +140,12 @@ export default function ExpensesPage() {
       setLoadError(null)
     }
     try {
-      const [vesselsRes, expensesRes, fuelRes, settingsRes, incomeRes, incomeLinesRes, dueRes] = await Promise.all([
+      const [vesselsRes, expensesRes, fuelRes, settingsRes, incomeRes, incomeLinesRes, dueRes, vendorsRes] = await Promise.all([
         supabase.from('vessels').select('id, name').order('name'),
         supabase
           .from('expenses')
           .select(
-            'id, vessel_id, category, amount, has_tax, tax_percent, tax_amount, expense_date, vendor, notes, receipt_path, recurring_expense_id, vessels(name)'
+            'id, vessel_id, category, amount, has_tax, tax_percent, tax_amount, expense_date, vendor, invoice_no, notes, receipt_path, recurring_expense_id, vessels(name)'
           )
           .order('expense_date', { ascending: false }),
         supabase
@@ -148,10 +160,13 @@ export default function ExpensesPage() {
           .select('id', { count: 'exact', head: true })
           .eq('active', true)
           .lte('next_due', todayISO()),
+        supabase.from('vendors').select('name').order('name'),
       ])
       // Only drives the "due" badge on the Recurring tab, so a failure here
       // must never block the rest of the page.
       if (!dueRes.error) setRecurringDueCount(dueRes.count ?? 0)
+      // Only feeds vendor suggestions; the page works without it.
+      if (!vendorsRes.error) setVendorNames(((vendorsRes.data as { name: string }[]) ?? []).map((v) => v.name))
       if (vesselsRes.error) throw vesselsRes.error
       if (expensesRes.error) throw expensesRes.error
       if (fuelRes.error) throw fuelRes.error
@@ -179,9 +194,16 @@ export default function ExpensesPage() {
   }
 
   useLiveRefresh(
-    ['expenses', 'income_entries', 'income_entry_lines', 'fuel_entries', 'deliveries', 'vessels', 'app_settings'],
+    ['expenses', 'income_entries', 'income_entry_lines', 'fuel_entries', 'deliveries', 'vessels', 'app_settings', 'vendors'],
     () => load(true)
   )
+
+  const knownVendors = useMemo(() => new Set(vendorNames.map(vendorKey)), [vendorNames])
+
+  // Offer to record a TIN the first time a vendor is used.
+  function promptIfNewVendor(name: string) {
+    if (name && !knownVendors.has(vendorKey(name))) setNewVendor(name)
+  }
 
   async function addExpense(e: FormEvent) {
     e.preventDefault()
@@ -197,7 +219,8 @@ export default function ExpensesPage() {
         tax_percent: hasTax ? defaultTaxPercent : null,
         tax_amount: hasTax ? extractTax(Number(amount) || 0, defaultTaxPercent) : null,
         expense_date: expenseDate,
-        vendor,
+        vendor: vendor.trim(),
+        invoice_no: invoiceNo.trim(),
         notes,
       })
       .select('id')
@@ -219,11 +242,13 @@ export default function ExpensesPage() {
       await supabase.from('expenses').update({ receipt_path: path }).eq('id', entry.id)
     }
     setSaving(false)
+    promptIfNewVendor(vendor.trim())
     setVesselId('')
     setCategory('')
     setAmount('')
     setHasTax(false)
     setVendor('')
+    setInvoiceNo('')
     setNotes('')
     setReceiptFile(null)
     setShowAdd(false)
@@ -260,6 +285,7 @@ export default function ExpensesPage() {
     setEditHasTax(row.has_tax)
     setEditDate(row.expense_date)
     setEditVendor(row.vendor)
+    setEditInvoiceNo(row.invoice_no ?? '')
     setEditNotes(row.notes)
     setEditError(null)
   }
@@ -283,7 +309,8 @@ export default function ExpensesPage() {
         tax_percent: editHasTax ? defaultTaxPercent : null,
         tax_amount: editHasTax ? extractTax(amountValue, defaultTaxPercent) : null,
         expense_date: editDate,
-        vendor: editVendor,
+        vendor: editVendor.trim(),
+        invoice_no: editInvoiceNo.trim(),
         notes: editNotes,
       })
       .eq('id', id)
@@ -293,6 +320,7 @@ export default function ExpensesPage() {
       return
     }
     setEditingId(null)
+    promptIfNewVendor(editVendor.trim())
     load()
   }
 
@@ -311,6 +339,7 @@ export default function ExpensesPage() {
       taxAmount: e.has_tax ? e.tax_amount : null,
       date: e.expense_date,
       vendor: e.vendor,
+      invoiceNo: e.invoice_no ?? '',
       vesselName: e.vessels?.name ?? 'Unassigned',
       receiptPath: e.receipt_path,
     }))
@@ -325,6 +354,7 @@ export default function ExpensesPage() {
         taxAmount: null,
         date: f.filled_at,
         vendor: `${f.quantity.toLocaleString()} L`,
+        invoiceNo: '',
         vesselName: vesselNames.get(f.vessel_id) ?? 'Unassigned',
         receiptPath: null,
       }))
@@ -437,6 +467,7 @@ export default function ExpensesPage() {
               { key: 'expenses', label: 'Expenses' },
               { key: 'recurring', label: 'Recurring', badge: recurringDueCount },
               { key: 'salary', label: 'Salary' },
+              { key: 'vendors', label: 'Vendors' },
               { key: 'tax', label: 'Tax management' },
             ]}
           />
@@ -444,6 +475,12 @@ export default function ExpensesPage() {
       </div>
 
       {tab === 'salary' && <SalaryPanel />}
+      {tab === 'vendors' && <VendorsPanel />}
+
+      {tab === 'expenses' && newVendor && (
+        <NewVendorPrompt key={newVendor} name={newVendor} onDone={() => setNewVendor(null)} />
+      )}
+
       {tab === 'recurring' && <RecurringPanel ref={recurringRef} onChanged={() => load(true)} />}
 
       {tab === 'expenses' && showAdd && (
@@ -513,10 +550,16 @@ export default function ExpensesPage() {
             onChange={(e) => setExpenseDate(e.target.value)}
             className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
           />
-          <input
+          <VendorInput
+            vendors={vendorNames}
             value={vendor}
-            onChange={(e) => setVendor(e.target.value)}
-            placeholder="Vendor (optional)"
+            onChange={setVendor}
+            className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+          />
+          <input
+            value={invoiceNo}
+            onChange={(e) => setInvoiceNo(e.target.value)}
+            placeholder="Invoice number (optional)"
             className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
           />
           <textarea
@@ -587,6 +630,7 @@ export default function ExpensesPage() {
                       </p>
                       <p className="text-xs text-gray-400 dark:text-gray-500">
                         {e.date} · {e.vesselName}
+                        {e.invoiceNo && ` · Inv ${e.invoiceNo}`}
                         {e.taxAmount != null && ` · incl. ${formatMVR(e.taxAmount)} tax`}
                       </p>
                     </div>
@@ -701,10 +745,16 @@ export default function ExpensesPage() {
                         onChange={(ev) => setEditDate(ev.target.value)}
                         className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2 py-1.5 text-sm"
                       />
-                      <input
+                      <VendorInput
+                        vendors={vendorNames}
                         value={editVendor}
-                        onChange={(ev) => setEditVendor(ev.target.value)}
-                        placeholder="Vendor (optional)"
+                        onChange={setEditVendor}
+                        className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2 py-1.5 text-sm"
+                      />
+                      <input
+                        value={editInvoiceNo}
+                        onChange={(ev) => setEditInvoiceNo(ev.target.value)}
+                        placeholder="Invoice number (optional)"
                         className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2 py-1.5 text-sm"
                       />
                       <textarea
