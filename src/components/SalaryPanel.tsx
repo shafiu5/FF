@@ -7,6 +7,7 @@ import { formatMVR } from '@/lib/currency'
 import { SkeletonList } from '@/components/Skeleton'
 import { useLiveRefresh } from '@/lib/useLiveRefresh'
 import { BANKS, BML_CODE, bankName, downloadMibCsv, downloadBmlCsv, type BankPayment } from '@/lib/bankExport'
+import { SALARY_MONTH_DAYS, daysWorkedInMonth, prorate } from '@/lib/salary'
 import type {
   Employee,
   SalaryRun,
@@ -105,6 +106,8 @@ export default function SalaryPanel() {
   const [empBankAccountNo, setEmpBankAccountNo] = useState('')
   const [empBankAccountName, setEmpBankAccountName] = useState('')
   const [empIdCard, setEmpIdCard] = useState('')
+  const [empStartDate, setEmpStartDate] = useState('')
+  const [empResignDate, setEmpResignDate] = useState('')
   const [savingEmployee, setSavingEmployee] = useState(false)
   const [employeeError, setEmployeeError] = useState<string | null>(null)
   const [deletingEmployeeId, setDeletingEmployeeId] = useState<string | null>(null)
@@ -133,6 +136,8 @@ export default function SalaryPanel() {
     setEmpBankAccountNo('')
     setEmpBankAccountName('')
     setEmpIdCard('')
+    setEmpStartDate('')
+    setEmpResignDate('')
   }
 
   function startAddEmployee() {
@@ -159,6 +164,8 @@ export default function SalaryPanel() {
     setEmpBankAccountNo(emp.bank_account_no ?? '')
     setEmpBankAccountName(emp.bank_account_name ?? '')
     setEmpIdCard(emp.id_card ?? '')
+    setEmpStartDate(emp.start_date ?? '')
+    setEmpResignDate(emp.resign_date ?? '')
     setEditingEmployeeId(emp.id)
     setEmployeeError(null)
     setShowAddEmployee(true)
@@ -166,8 +173,12 @@ export default function SalaryPanel() {
 
   async function saveEmployee(e: FormEvent) {
     e.preventDefault()
-    setSavingEmployee(true)
     setEmployeeError(null)
+    if (empStartDate && empResignDate && empResignDate < empStartDate) {
+      setEmployeeError('The resignation date can’t be before the start date.')
+      return
+    }
+    setSavingEmployee(true)
     const accountNo = empBankAccountNo.replace(/\s/g, '')
     if (accountNo && !/^\d+$/.test(accountNo)) {
       setSavingEmployee(false)
@@ -197,6 +208,8 @@ export default function SalaryPanel() {
       bank_account_no: empBankAccountNo.replace(/\s/g, ''),
       bank_account_name: empBankAccountName.trim().toUpperCase(),
       id_card: empIdCard.trim().toUpperCase(),
+      start_date: empStartDate || null,
+      resign_date: empResignDate || null,
     }
     const { error } = editingEmployeeId
       ? await supabase.from('employees').update(payload).eq('id', editingEmployeeId)
@@ -323,6 +336,27 @@ export default function SalaryPanel() {
                   placeholder={empBankCode === BML_CODE ? 'ID card no. (for the BML file), e.g. A123456' : 'ID card no., e.g. A123456'}
                   className="w-full rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 uppercase placeholder:normal-case"
                 />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs text-gray-500 dark:text-gray-400">
+                  Start date
+                  <input
+                    type="date"
+                    value={empStartDate}
+                    onChange={(e) => setEmpStartDate(e.target.value)}
+                    className="mt-1 w-full min-w-0 rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm text-gray-900 dark:text-gray-100"
+                  />
+                </label>
+                <label className="block text-xs text-gray-500 dark:text-gray-400">
+                  Resigned (last working day)
+                  <input
+                    type="date"
+                    value={empResignDate}
+                    min={empStartDate || undefined}
+                    onChange={(e) => setEmpResignDate(e.target.value)}
+                    className="mt-1 w-full min-w-0 rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm text-gray-900 dark:text-gray-100"
+                  />
+                </label>
               </div>
               <textarea
                 value={empNotes}
@@ -548,9 +582,14 @@ export default function SalaryPanel() {
       }
       return
     }
-    const activeEmployees = employees.filter((e) => e.active)
-    if (activeEmployees.length > 0) {
-      const slipsPayload = activeEmployees.map((emp) => ({
+    // Anyone employed for at least a day this month. Someone resigning this
+    // month still gets their final slip even if already unticked as Active.
+    const payable = employees
+      .map((emp) => ({ emp, days: daysWorkedInMonth(periodMonth, emp.start_date, emp.resign_date) }))
+      .filter(({ emp, days }) => days > 0 && (emp.active || emp.resign_date?.startsWith(newRunMonth)))
+    if (payable.length > 0) {
+      const slipsPayload = payable.map(({ emp, days }) => ({
+        days_worked: days,
         salary_run_id: run.id,
         employee_id: emp.id,
         vessel_id: emp.default_vessel_id,
@@ -675,10 +714,19 @@ export default function SalaryPanel() {
     }
   )
 
+  function slipDays(slip: SalarySlip): number {
+    return slip.days_worked ?? SALARY_MONTH_DAYS
+  }
+
+  // Basic salary plus allowances, for the days this slip pays.
+  function slipPay(slip: SalarySlip): number {
+    return prorate(slip.basic_salary + slip.food_allowance + slip.phone_allowance, slipDays(slip))
+  }
+
   function slipTotal(slip: SalarySlip): number {
     const tripsTotal = (runTrips[slip.id] ?? []).reduce((s, t) => s + t.amount, 0)
     const deductionsTotal = (runDeductions[slip.id] ?? []).reduce((s, d) => s + d.amount, 0)
-    return slip.basic_salary + slip.food_allowance + slip.phone_allowance + slip.bonus + tripsTotal - deductionsTotal
+    return slipPay(slip) + slip.bonus + tripsTotal - deductionsTotal
   }
 
   const runTotal = useMemo(
@@ -694,6 +742,7 @@ export default function SalaryPanel() {
   const [slipEditPhone, setSlipEditPhone] = useState('')
   const [slipEditBonus, setSlipEditBonus] = useState('')
   const [slipEditBonusNotes, setSlipEditBonusNotes] = useState('')
+  const [slipEditDays, setSlipEditDays] = useState('')
   const [savingSlip, setSavingSlip] = useState(false)
   const [slipError, setSlipError] = useState<string | null>(null)
 
@@ -719,6 +768,7 @@ export default function SalaryPanel() {
     setSlipEditPhone(String(slip.phone_allowance))
     setSlipEditBonus(String(slip.bonus))
     setSlipEditBonusNotes(slip.bonus_notes)
+    setSlipEditDays(String(slipDays(slip)))
     setSlipError(null)
     setNewTripDescription('')
     setNewTripAmount('')
@@ -727,6 +777,11 @@ export default function SalaryPanel() {
   }
 
   async function saveSlip(slipId: string) {
+    const days = Number(slipEditDays)
+    if (slipEditDays === '' || !Number.isInteger(days) || days < 0 || days > SALARY_MONTH_DAYS) {
+      setSlipError(`Days worked must be a whole number from 0 to ${SALARY_MONTH_DAYS}.`)
+      return
+    }
     setSavingSlip(true)
     setSlipError(null)
     const { error } = await supabase
@@ -738,6 +793,7 @@ export default function SalaryPanel() {
         phone_allowance: Number(slipEditPhone) || 0,
         bonus: Number(slipEditBonus) || 0,
         bonus_notes: slipEditBonusNotes,
+        days_worked: days,
       })
       .eq('id', slipId)
     setSavingSlip(false)
@@ -802,6 +858,34 @@ export default function SalaryPanel() {
     () => (selectedRun ? computeLoanDeductionsPayload(runSlips, selectedRun.period_month, runDeductions) : []),
     [runSlips, runDeductions, selectedRun, loans, loanBalances]
   )
+
+  // Draft slips whose days no longer match the employee's start/resign dates
+  // (e.g. a resignation entered after the run was created).
+  const outOfDateSlips = selectedRun
+    ? runSlips.flatMap((slip) => {
+        const emp = employees.find((e) => e.id === slip.employee_id)
+        if (!emp || (!emp.start_date && !emp.resign_date)) return []
+        const days = daysWorkedInMonth(selectedRun.period_month, emp.start_date, emp.resign_date)
+        return days === slipDays(slip) ? [] : [{ slipId: slip.id, name: emp.name, days }]
+      })
+    : []
+  const [applyingDays, setApplyingDays] = useState(false)
+  const [daysError, setDaysError] = useState<string | null>(null)
+
+  async function applyDaysFromDates() {
+    setApplyingDays(true)
+    setDaysError(null)
+    const results = await Promise.all(
+      outOfDateSlips.map(({ slipId, days }) =>
+        supabase.from('salary_slips').update({ days_worked: days }).eq('id', slipId)
+      )
+    )
+    setApplyingDays(false)
+    const failed = results.find((r) => r.error)
+    if (failed?.error) setDaysError(failed.error.message)
+    setExpandedSlipId(null)
+    if (selectedRunId) await loadRunDetail(selectedRunId, true)
+  }
 
   async function applyLoanInstallments() {
     if (!selectedRun || pendingLoanDeductions.length === 0) return
@@ -887,9 +971,11 @@ export default function SalaryPanel() {
   }, [selectedRun?.id])
 
   function buildSlipNotes(slip: SalarySlip, trips: SalarySlipTrip[], deductions: SalarySlipDeduction[]): string {
-    const parts = [`Basic ${formatMVR(slip.basic_salary)}`]
-    if (slip.food_allowance > 0) parts.push(`Food ${formatMVR(slip.food_allowance)}`)
-    if (slip.phone_allowance > 0) parts.push(`Phone ${formatMVR(slip.phone_allowance)}`)
+    const days = slipDays(slip)
+    const parts = [`Basic ${formatMVR(prorate(slip.basic_salary, days))}`]
+    if (slip.food_allowance > 0) parts.push(`Food ${formatMVR(prorate(slip.food_allowance, days))}`)
+    if (slip.phone_allowance > 0) parts.push(`Phone ${formatMVR(prorate(slip.phone_allowance, days))}`)
+    if (days < SALARY_MONTH_DAYS) parts.unshift(`${days} of ${SALARY_MONTH_DAYS} days`)
     if (slip.bonus > 0) parts.push(`Bonus ${formatMVR(slip.bonus)}${slip.bonus_notes ? ` (${slip.bonus_notes})` : ''}`)
     if (trips.length > 0) {
       const tripsTotal = trips.reduce((s, t) => s + t.amount, 0)
@@ -906,11 +992,21 @@ export default function SalaryPanel() {
 
   async function confirmRun() {
     if (!selectedRun) return
-    setConfirming(true)
     setConfirmError(null)
+    const negative = runSlips.find((slip) => slipTotal(slip) < 0)
+    if (negative) {
+      const name = employees.find((e) => e.id === negative.employee_id)?.name ?? 'an employee'
+      setConfirmError(
+        `Deductions are more than the pay for ${name}. Reduce a deduction (for example the loan installment) first.`
+      )
+      return
+    }
+    setConfirming(true)
     const insertedExpenseIds: string[] = []
     try {
       for (const slip of runSlips) {
+        // Nothing to pay (e.g. 0 days) — expenses must be above zero.
+        if (slipTotal(slip) === 0) continue
         const employee = employees.find((e) => e.id === slip.employee_id)
         const trips = runTrips[slip.id] ?? []
         const deductions = runDeductions[slip.id] ?? []
@@ -1041,6 +1137,15 @@ export default function SalaryPanel() {
                         <span className="text-amber-600 dark:text-amber-400">No bank details</span>
                       )}
                     </p>
+                    {(emp.start_date || emp.resign_date) && (
+                      <p className="text-xs text-gray-400 dark:text-gray-500">
+                        {emp.start_date && `Started ${emp.start_date}`}
+                        {emp.start_date && emp.resign_date && ' · '}
+                        {emp.resign_date && (
+                          <span className="text-amber-600 dark:text-amber-400">Resigned {emp.resign_date}</span>
+                        )}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-5 shrink-0">
                     <button
@@ -1316,6 +1421,23 @@ export default function SalaryPanel() {
                   </p>
                 </div>
 
+                {selectedRun.status === 'draft' && outOfDateSlips.length > 0 && (
+                  <div className="rounded-2xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/20 p-4 flex items-center justify-between gap-3">
+                    <p className="text-sm text-gray-600 dark:text-gray-300">
+                      Days don&rsquo;t match start/resign dates:{' '}
+                      {outOfDateSlips.map((s) => `${s.name} (${s.days} days)`).join(', ')}.
+                    </p>
+                    <button
+                      onClick={applyDaysFromDates}
+                      disabled={applyingDays}
+                      className="shrink-0 rounded-lg border border-gray-300 dark:border-neutral-700 px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gray-50 dark:hover:bg-neutral-800 disabled:opacity-50"
+                    >
+                      {applyingDays ? 'Updating…' : 'Use dates'}
+                    </button>
+                  </div>
+                )}
+                {daysError && <p className="text-sm text-red-600 dark:text-red-400">{daysError}</p>}
+
                 {selectedRun.status === 'draft' && pendingLoanDeductions.length > 0 && (
                   <div className="rounded-2xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 flex items-center justify-between gap-3">
                     <p className="text-sm text-gray-600 dark:text-gray-300">
@@ -1366,6 +1488,11 @@ export default function SalaryPanel() {
                                 <p className="font-medium truncate">{employee?.name ?? 'Employee'}</p>
                                 <p className="text-xs text-gray-400 dark:text-gray-500">
                                   {vessels.find((v) => v.id === slip.vessel_id)?.name ?? 'Unassigned'}
+                                  {slipDays(slip) < SALARY_MONTH_DAYS && (
+                                    <span className="text-amber-600 dark:text-amber-400">
+                                      {' '}· {slipDays(slip)}/{SALARY_MONTH_DAYS} days
+                                    </span>
+                                  )}
                                   {trips.length > 0 && ` · ${trips.length} trip${trips.length === 1 ? '' : 's'}`}
                                   {deductions.length > 0 &&
                                     ` · ${deductions.length} deduction${deductions.length === 1 ? '' : 's'}`}
@@ -1419,6 +1546,27 @@ export default function SalaryPanel() {
                                       className="rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2 py-1.5 text-sm"
                                     />
                                   </div>
+                                  <label className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                                    Days worked
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max={SALARY_MONTH_DAYS}
+                                      step="1"
+                                      value={slipEditDays}
+                                      onChange={(e) => setSlipEditDays(e.target.value)}
+                                      className="w-16 rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2 py-1.5 text-sm text-gray-900 dark:text-gray-100"
+                                    />
+                                    of {SALARY_MONTH_DAYS} · salary + allowances ={' '}
+                                    {formatMVR(
+                                      prorate(
+                                        (Number(slipEditBasic) || 0) +
+                                          (Number(slipEditFood) || 0) +
+                                          (Number(slipEditPhone) || 0),
+                                        Math.min(Math.max(Number(slipEditDays) || 0, 0), SALARY_MONTH_DAYS)
+                                      )
+                                    )}
+                                  </label>
                                   <div className="grid grid-cols-2 gap-2">
                                     <input
                                       type="number"
@@ -1451,6 +1599,11 @@ export default function SalaryPanel() {
                                     Basic {formatMVR(slip.basic_salary)} · Food {formatMVR(slip.food_allowance)} ·
                                     Phone {formatMVR(slip.phone_allowance)}
                                   </p>
+                                  {slipDays(slip) < SALARY_MONTH_DAYS && (
+                                    <p>
+                                      Paid {slipDays(slip)} of {SALARY_MONTH_DAYS} days: {formatMVR(slipPay(slip))}
+                                    </p>
+                                  )}
                                   {slip.bonus > 0 && (
                                     <p>
                                       Bonus {formatMVR(slip.bonus)}

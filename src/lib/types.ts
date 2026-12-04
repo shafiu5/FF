@@ -100,6 +100,9 @@ export type Employee = {
   bank_account_no: string
   bank_account_name: string
   id_card: string
+  start_date: string | null
+  // Last working day.
+  resign_date: string | null
   created_at: string
 }
 
@@ -123,6 +126,8 @@ export type SalarySlip = {
   phone_allowance: number
   bonus: number
   bonus_notes: string
+  // Days of a 30-day month this slip pays basic salary and allowances for.
+  days_worked: number
   expense_id: string | null
   created_at: string
 }
